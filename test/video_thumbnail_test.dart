@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_video_thumbnail/get_video_thumbnail.dart';
@@ -18,7 +19,7 @@ void main() {
 
   /// Stands in for the native side: acknowledges the outgoing call with `true`,
   /// then pushes the result back over the same channel keyed by `callId`, the
-  /// way the Android and iOS implementations do.
+  /// way the Android implementation does.
   void mockNativeReply(String resultMethod, Object? result) {
     messenger.setMockMethodCallHandler(channel, (MethodCall call) async {
       log.add(call);
@@ -90,5 +91,56 @@ void main() {
       VideoThumbnail.thumbnailData(video: 'video'),
       throwsA(isA<Exception>()),
     );
+  });
+
+  group('on iOS, where the platform answers the call directly,', () {
+    void mockDirectReply(Object? Function(MethodCall call) reply) {
+      messenger.setMockMethodCallHandler(channel, (MethodCall call) async {
+        log.add(call);
+        return reply(call);
+      });
+    }
+
+    setUp(() => debugDefaultTargetPlatformOverride = TargetPlatform.iOS);
+
+    tearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    test('thumbnailFile returns the file at the path sent back', () async {
+      mockDirectReply((_) => '/tmp/my folder/thumb.png');
+
+      final file = await VideoThumbnail.thumbnailFile(video: '/tmp/video.mp4');
+
+      expect(file.path, '/tmp/my folder/thumb.png');
+    });
+
+    test('thumbnailFiles returns one file per video, in order', () async {
+      mockDirectReply(
+        (call) => '${(call.arguments as Map)['video']}.png',
+      );
+
+      final files = await VideoThumbnail.thumbnailFiles(
+        videos: ['/tmp/a.mp4', '/tmp/b.mp4'],
+      );
+
+      expect(files.map((f) => f.path), ['/tmp/a.mp4.png', '/tmp/b.mp4.png']);
+      expect(log.map((call) => call.method), ['file', 'file']);
+    });
+
+    test('thumbnailData returns the bytes sent back', () async {
+      mockDirectReply((_) => Uint8List.fromList(<int>[1, 2, 3, 4]));
+
+      final bytes = await VideoThumbnail.thumbnailData(video: '/tmp/video.mp4');
+
+      expect(bytes, <int>[1, 2, 3, 4]);
+    });
+
+    test('a platform error surfaces as a PlatformException', () async {
+      mockDirectReply((_) => throw PlatformException(code: 'Error -11800'));
+
+      await expectLater(
+        VideoThumbnail.thumbnailFile(video: '/tmp/video.mp4'),
+        throwsA(isA<PlatformException>()),
+      );
+    });
   });
 }

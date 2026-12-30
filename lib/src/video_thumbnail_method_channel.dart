@@ -178,7 +178,8 @@ class MethodChannelVideoThumbnail extends VideoThumbnailPlatform {
     final result = await methodChannel.invokeMethod('file', reqMap);
 
     if (result != true) {
-      _resolveFuture(callId, result);
+      // iOS answers the call directly with the path of the thumbnail.
+      _resolveFuture(callId, XFile(result));
     }
 
     return completer.future;

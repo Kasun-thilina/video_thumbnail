@@ -47,7 +47,13 @@
 
         dispatch_async(dispatch_get_global_queue( DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^(void){
             //Background Thread
-            result([GetVideoThumbnailPlugin generateThumbnail:url headers:headers format:format maxHeight:maxh maxWidth:maxw timeMs:timeMs quality:quality]);
+            NSError *error = nil;
+            NSData *data = [GetVideoThumbnailPlugin generateThumbnail:url headers:headers format:format maxHeight:maxh maxWidth:maxw timeMs:timeMs quality:quality error:&error];
+            if( data != nil ) {
+                result( data );
+            } else {
+                result( [GetVideoThumbnailPlugin thumbnailError:error] );
+            }
         });
         
     } else if ([@"file" isEqualToString:call.method]) {
@@ -58,7 +64,12 @@
         dispatch_async(dispatch_get_global_queue( DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^(void){
             //Background Thread
            
-            NSData *data = [GetVideoThumbnailPlugin generateThumbnail:url headers:headers format:format maxHeight:maxh maxWidth:maxw timeMs:timeMs quality:quality];
+            NSError *error = nil;
+            NSData *data = [GetVideoThumbnailPlugin generateThumbnail:url headers:headers format:format maxHeight:maxh maxWidth:maxw timeMs:timeMs quality:quality error:&error];
+            if( data == nil ) {
+                result( [GetVideoThumbnailPlugin thumbnailError:error] );
+                return;
+            }
             NSString *ext = ( (format == 0 ) ? @"jpg" : ( format == 1 ) ? @"png" : @"webp" );
             NSURL *thumbnail = [[url URLByDeletingPathExtension] URLByAppendingPathExtension:ext];
 
@@ -70,7 +81,6 @@
                 }
             }
             
-            NSError *error = nil;
             if( [data writeToURL:thumbnail options:0 error:&error] != YES ) {
                 if( error != nil ) {
                     result( [FlutterError errorWithCode:[NSString stringWithFormat:@"Error %ld", error.code]
@@ -78,13 +88,8 @@
                                                 details:error.localizedDescription] );
                 } else result( [FlutterError errorWithCode:@"IO Error" message:@"Failed to write data to file" details:nil] );
             } else {
-                NSString *fullpath = [thumbnail absoluteString];
-                if([fullpath hasPrefix:@"file://"]) {
-                    result([fullpath substringFromIndex:7]);
-                }
-                else {
-                    result(fullpath);
-                }
+                // Not absoluteString, which would percent-encode spaces and other characters.
+                result([thumbnail path]);
             }
         });
         
@@ -93,7 +98,17 @@
     }
 }
 
-+ (NSData *)generateThumbnail:(NSURL*)url headers:(NSMutableDictionary*)headers  format:(int)format maxHeight:(int)maxh maxWidth:(int)maxw timeMs:(int)timeMs quality:(int)quality {
++ (FlutterError *)thumbnailError:(NSError *)error {
+    if( error == nil ) {
+        return [FlutterError errorWithCode:@"Thumbnail Error" message:@"Failed to generate the thumbnail" details:nil];
+    }
+    return [FlutterError errorWithCode:[NSString stringWithFormat:@"Error %ld", (long)error.code]
+                               message:error.domain
+                               details:error.localizedDescription];
+}
+
+/// Returns nil on failure. `outError` is set if the frame could not be read from the video.
++ (NSData *)generateThumbnail:(NSURL*)url headers:(NSMutableDictionary*)headers  format:(int)format maxHeight:(int)maxh maxWidth:(int)maxw timeMs:(int)timeMs quality:(int)quality error:(NSError **)outError {
     
     AVURLAsset *asset = [[AVURLAsset alloc] initWithURL:url options: [headers isEqual:[NSNull null]] ? nil : @{@"AVURLAssetHTTPHeaderFieldsKey" : headers}];
     AVAssetImageGenerator *imgGenerator = [[AVAssetImageGenerator alloc] initWithAsset:asset];
@@ -106,8 +121,11 @@
     NSError *error = nil;
     CGImageRef cgImage = [imgGenerator copyCGImageAtTime:CMTimeMake(timeMs, 1000) actualTime:nil error:&error];
     
-    if( error != nil ) {
+    if( cgImage == NULL ) {
         NSLog(@"couldn't generate thumbnail, error:%@", error);
+        if( outError != NULL ) {
+            *outError = error;
+        }
         return nil;
     }
     
@@ -168,14 +186,16 @@
         else {
             NSLog(@"Sorry, don't support this CGImageAlphaInfo: %d", (int) binfo );
         }
-        CGDataProviderRelease(dataProvider);
+        // dataProvider and colorSpace are owned by cgImage and must not be released here.
         CFRelease(imageData);
-        CGColorSpaceRelease(colorSpace);
+        CGImageRelease(cgImage);
         
         if (ret_size == 0) {
+            WebPFree(output);
             return nil;
         }
         NSData *data = [NSData dataWithBytes:(const void *)output length:ret_size];
+        WebPFree(output);
         return( data );
     }
 }

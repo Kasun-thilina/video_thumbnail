@@ -38,6 +38,7 @@ class GetVideoThumbnailPlugin : FlutterPlugin, MethodCallHandler {
     private var executor = Executors.newCachedThreadPool()
 
     override fun onAttachedToEngine(flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
+        context = flutterPluginBinding.applicationContext
         channel = MethodChannel(
             flutterPluginBinding.binaryMessenger,
             "plugins.kasunthilina.dev/get_video_thumbnail"
@@ -137,21 +138,20 @@ class GetVideoThumbnailPlugin : FlutterPlugin, MethodCallHandler {
         val results = LinkedList<Any>()
         for (video in videos) {
             try {
-                if (File(video).exists()) {
-                    results.add(
-                        buildThumbnailFile(
-                            video,
-                            headers,
-                            path,
-                            format,
-                            maxh,
-                            maxw,
-                            timeMs,
-                            quality
-                        )
+                results.add(
+                    buildThumbnailFile(
+                        video,
+                        headers,
+                        path,
+                        format,
+                        maxh,
+                        maxw,
+                        timeMs,
+                        quality
                     )
-                }
+                )
             } catch (e: IOException) {
+                // A missing local file is skipped, the other thumbnails are still returned.
                 continue
             }
         }
@@ -233,9 +233,8 @@ class GetVideoThumbnailPlugin : FlutterPlugin, MethodCallHandler {
     ): String {
         val bytes = buildThumbnailData(vidPath, headers, format, maxh, maxw, timeMs, quality)
         val ext = formatExt(format)
-        val i = vidPath.lastIndexOf(".")
-        var fullpath = vidPath.substring(0, i + 1) + ext
         val isLocalFile = vidPath.startsWith("/") || vidPath.startsWith("file://")
+        var fullpath = replaceExtension(vidPath.removePrefix("file://"), isLocalFile, ext)
 
         var savePath = path
         if (path == null && !isLocalFile) {
@@ -261,6 +260,22 @@ class GetVideoThumbnailPlugin : FlutterPlugin, MethodCallHandler {
             Log.d(TAG, String.format("buildThumbnailFile( written:%d )", bytes.size))
         }
         return fullpath
+    }
+
+    /** Replaces the extension of [source] with [ext], or appends [ext] if there is none. */
+    private fun replaceExtension(source: String, isLocalFile: Boolean, ext: String): String {
+        // A dot in a folder name, a host or a content authority doesn't start an extension.
+        val extensionSearchStart = if (isLocalFile) {
+            source.lastIndexOf("/")
+        } else {
+            source.indexOf("/", source.indexOf("://") + 3)
+        }
+        val dot = source.lastIndexOf(".")
+        return if (dot > extensionSearchStart) {
+            source.substring(0, dot + 1) + ext
+        } else {
+            "$source.$ext"
+        }
     }
 
     private fun onResult(methodName: String, callId: Int, result: Any) {
@@ -296,7 +311,10 @@ class GetVideoThumbnailPlugin : FlutterPlugin, MethodCallHandler {
         var retriever: MediaMetadataRetriever? = null
 
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && video.startsWith("/") && timeMs == -1) {
+            // ThumbnailUtils rejects a size of 0, which stands for "keep the source size or ratio".
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && video.startsWith("/") &&
+                timeMs == -1 && targetW > 0 && targetH > 0
+            ) {
                 bitmap =
                     ThumbnailUtils.createVideoThumbnail(File(video), Size(targetW, targetH), null)
             } else {
