@@ -14,9 +14,7 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const MaterialApp(
-      home: DemoHome(),
-    );
+    return const MaterialApp(home: DemoHome());
   }
 }
 
@@ -91,7 +89,7 @@ Future<ThumbnailResult> genThumbnail(ThumbnailRequest r) async {
       imageFormat: r.imageFormat,
       maxHeight: r.maxHeight,
       maxWidth: r.maxWidth,
-      timeMs: 8500,
+      timeMs: r.timeMs,
       quality: r.quality,
     );
   }
@@ -100,29 +98,25 @@ Future<ThumbnailResult> genThumbnail(ThumbnailRequest r) async {
   debugPrint('image size: $imageDataSize');
 
   final image = Image.memory(bytes);
-  image.image.resolve(ImageConfiguration.empty).addListener(
-        ImageStreamListener(
-          (ImageInfo info, bool _) {
-            completer.complete(
-              ThumbnailResult(
-                image: image,
-                dataSize: imageDataSize,
-                height: info.image.height,
-                width: info.image.width,
-              ),
-            );
-          },
-          onError: completer.completeError,
-        ),
+  image.image
+      .resolve(ImageConfiguration.empty)
+      .addListener(
+        ImageStreamListener((ImageInfo info, bool _) {
+          completer.complete(
+            ThumbnailResult(
+              image: image,
+              dataSize: imageDataSize,
+              height: info.image.height,
+              width: info.image.width,
+            ),
+          );
+        }, onError: completer.completeError),
       );
   return completer.future;
 }
 
 class GenThumbnailImage extends StatefulWidget {
-  const GenThumbnailImage({
-    super.key,
-    required this.thumbnailRequest,
-  });
+  const GenThumbnailImage({super.key, required this.thumbnailRequest});
   final ThumbnailRequest thumbnailRequest;
 
   @override
@@ -186,8 +180,7 @@ class DemoHome extends StatefulWidget {
 class _DemoHomeState extends State<DemoHome> {
   final _editNode = FocusNode();
   final _video = TextEditingController(
-    text:
-        'https://flutter.github.io/assets-for-api-docs/assets/videos/butterfly.mp4',
+    text: 'https://flutter.github.io/assets-for-api-docs/assets/videos/butterfly.mp4',
   );
   ImageFormat _format = ImageFormat.JPEG;
   int _quality = 50;
@@ -287,60 +280,44 @@ class _DemoHomeState extends State<DemoHome> {
             isDense: true,
             labelText: 'Thumbnail Format',
           ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: <Widget>[
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Radio<ImageFormat>(
-                    groupValue: _format,
-                    value: ImageFormat.JPEG,
-                    onChanged: (v) => setState(() {
-                      _format = v!;
-                      _editNode.unfocus();
-                    }),
-                  ),
-                  const Text('JPEG'),
-                ],
-              ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Radio<ImageFormat>(
-                    groupValue: _format,
-                    value: ImageFormat.PNG,
-                    onChanged: (v) => setState(() {
-                      _format = v!;
-                      _editNode.unfocus();
-                    }),
-                  ),
-                  const Text('PNG'),
-                ],
-              ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Radio<ImageFormat>(
-                    groupValue: _format,
-                    value: ImageFormat.WEBP,
-                    onChanged: (v) => setState(() {
-                      _format = v!;
-                      _editNode.unfocus();
-                    }),
-                  ),
-                  const Text('WebP'),
-                ],
-              ),
-            ],
+          child: RadioGroup<ImageFormat>(
+            groupValue: _format,
+            onChanged: (v) => setState(() {
+              _format = v!;
+              _editNode.unfocus();
+            }),
+            child: const Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: <Widget>[
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Radio<ImageFormat>(value: ImageFormat.JPEG),
+                    Text('JPEG'),
+                  ],
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Radio<ImageFormat>(value: ImageFormat.PNG),
+                    Text('PNG'),
+                  ],
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Radio<ImageFormat>(value: ImageFormat.WEBP),
+                    Text('WebP'),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
-      )
+      ),
     ];
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Thumbnail Plugin example'),
-      ),
+      appBar: AppBar(title: const Text('Thumbnail Plugin example')),
       body: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -389,8 +366,9 @@ class _DemoHomeState extends State<DemoHome> {
         children: <Widget>[
           FloatingActionButton(
             onPressed: () async {
-              final video =
-                  await ImagePicker().pickVideo(source: ImageSource.camera);
+              final video = await ImagePicker().pickVideo(
+                source: ImageSource.camera,
+              );
               setState(() {
                 _video.text = video?.path ?? '';
               });
@@ -398,13 +376,12 @@ class _DemoHomeState extends State<DemoHome> {
             tooltip: 'Capture a video',
             child: const Icon(Icons.videocam),
           ),
-          const SizedBox(
-            width: 5,
-          ),
+          const SizedBox(width: 5),
           FloatingActionButton(
             onPressed: () async {
-              final video =
-                  await ImagePicker().pickVideo(source: ImageSource.gallery);
+              final video = await ImagePicker().pickVideo(
+                source: ImageSource.gallery,
+              );
               setState(() {
                 _video.text = video?.path ?? '';
               });
@@ -412,9 +389,7 @@ class _DemoHomeState extends State<DemoHome> {
             tooltip: 'Pick a video',
             child: const Icon(Icons.local_movies),
           ),
-          const SizedBox(
-            width: 20,
-          ),
+          const SizedBox(width: 20),
           FloatingActionButton(
             tooltip: 'Generate a data of thumbnail',
             onPressed: () async {
@@ -435,9 +410,7 @@ class _DemoHomeState extends State<DemoHome> {
             },
             child: const Text('Data'),
           ),
-          const SizedBox(
-            width: 5,
-          ),
+          const SizedBox(width: 5),
           FloatingActionButton(
             tooltip: 'Generate a file of thumbnail',
             onPressed: () async {
