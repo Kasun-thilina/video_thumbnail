@@ -43,32 +43,34 @@ void main() {
 
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
-  test('thumbnailFile forwards its arguments and resolves the native callback',
-      () async {
-    mockNativeReply('result#file', '/tmp/thumb.jpg');
+  test(
+    'thumbnailFile forwards its arguments and resolves the native callback',
+    () async {
+      mockNativeReply('result#file', '/tmp/thumb.jpg');
 
-    final file = await VideoThumbnail.thumbnailFile(
-      video: 'video',
-      thumbnailPath: 'path',
-      imageFormat: ImageFormat.JPEG,
-      maxWidth: 123,
-      maxHeight: 456,
-      quality: 45,
-    );
+      final file = await VideoThumbnail.thumbnailFile(
+        video: 'video',
+        thumbnailPath: 'path',
+        imageFormat: ImageFormat.JPEG,
+        maxWidth: 123,
+        maxHeight: 456,
+        quality: 45,
+      );
 
-    expect(file.path, '/tmp/thumb.jpg');
+      expect(file.path, '/tmp/thumb.jpg');
 
-    final call = log.single;
-    expect(call.method, 'file');
+      final call = log.single;
+      expect(call.method, 'file');
 
-    final args = call.arguments as Map;
-    expect(args['video'], 'video');
-    expect(args['path'], 'path');
-    expect(args['format'], ImageFormat.JPEG.index);
-    expect(args['maxw'], 123);
-    expect(args['maxh'], 456);
-    expect(args['quality'], 45);
-  });
+      final args = call.arguments as Map;
+      expect(args['video'], 'video');
+      expect(args['path'], 'path');
+      expect(args['format'], ImageFormat.JPEG.index);
+      expect(args['maxw'], 123);
+      expect(args['maxh'], 456);
+      expect(args['quality'], 45);
+    },
+  );
 
   test('thumbnailData returns the bytes sent back by the platform', () async {
     mockNativeReply('result#data', Uint8List.fromList(<int>[1, 2, 3, 4]));
@@ -114,9 +116,7 @@ void main() {
     });
 
     test('thumbnailFiles returns one file per video, in order', () async {
-      mockDirectReply(
-        (call) => '${(call.arguments as Map)['video']}.png',
-      );
+      mockDirectReply((call) => '${(call.arguments as Map)['video']}.png');
 
       final files = await VideoThumbnail.thumbnailFiles(
         videos: ['/tmp/a.mp4', '/tmp/b.mp4'],

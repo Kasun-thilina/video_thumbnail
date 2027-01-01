@@ -229,8 +229,9 @@ class VideoThumbnailWeb extends VideoThumbnailPlatform {
           completer.completeError(
             PlatformException(
               code: _kErrorValueToErrorName[error.code]!,
-              message:
-                  error.message != '' ? error.message : _kDefaultErrorMessage,
+              message: error.message != ''
+                  ? error.message
+                  : _kDefaultErrorMessage,
               details: _kErrorValueToErrorDescription[error.code],
             ),
           );
