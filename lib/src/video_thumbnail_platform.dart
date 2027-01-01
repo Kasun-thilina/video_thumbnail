@@ -1,7 +1,9 @@
 import 'dart:typed_data';
 
 import 'package:cross_file/cross_file.dart';
+import 'package:get_video_thumbnail/src/frame_accuracy.dart';
 import 'package:get_video_thumbnail/src/image_format.dart';
+import 'package:get_video_thumbnail/src/video_info.dart';
 import 'package:get_video_thumbnail/src/video_thumbnail_method_channel.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
@@ -35,6 +37,7 @@ abstract class VideoThumbnailPlatform extends PlatformInterface {
     required int maxWidth,
     int? timeMs,
     required int quality,
+    required FrameAccuracy accuracy,
   }) {
     throw UnimplementedError('thumbnailFiles() has not been implemented.');
   }
@@ -48,6 +51,7 @@ abstract class VideoThumbnailPlatform extends PlatformInterface {
     required int maxWidth,
     int? timeMs,
     required int quality,
+    required FrameAccuracy accuracy,
   }) {
     throw UnimplementedError('thumbnailFile() has not been implemented.');
   }
@@ -60,7 +64,28 @@ abstract class VideoThumbnailPlatform extends PlatformInterface {
     required int maxWidth,
     int? timeMs,
     required int quality,
+    required FrameAccuracy accuracy,
   }) {
     throw UnimplementedError('thumbnailData() has not been implemented.');
+  }
+
+  Future<List<Uint8List>> thumbnailsAt({
+    required String video,
+    required List<int> timesMs,
+    required Map<String, String>? headers,
+    required ImageFormat imageFormat,
+    required int maxHeight,
+    required int maxWidth,
+    required int quality,
+    required FrameAccuracy accuracy,
+  }) {
+    throw UnimplementedError('thumbnailsAt() has not been implemented.');
+  }
+
+  Future<VideoInfo> getVideoInfo({
+    required String video,
+    required Map<String, String>? headers,
+  }) {
+    throw UnimplementedError('getVideoInfo() has not been implemented.');
   }
 }

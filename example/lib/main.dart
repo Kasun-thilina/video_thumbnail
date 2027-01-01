@@ -1,4 +1,4 @@
-import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -6,30 +6,36 @@ import 'package:get_video_thumbnail/get_video_thumbnail.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 
-/// A 7.5 second long video.
 const sampleVideo =
     'https://flutter.github.io/assets-for-api-docs/assets/videos/butterfly.mp4';
 
 /// Returns the frame of [video] at [timeMs] as a JPEG, ready for [Image.memory].
 ///
 /// Without a `timeMs`, iOS and the web use the first frame and Android picks a
-/// frame by itself. Keep it within the length of the video: past the end,
-/// Android returns the last frame and iOS throws.
-Future<Uint8List> frameAt(String video, int timeMs, {int maxWidth = 512}) {
+/// frame by itself. Keep it within the length of the video: past the end, iOS
+/// throws.
+Future<Uint8List> frameAt(String video, int timeMs) {
   return VideoThumbnail.thumbnailData(
     video: video,
     imageFormat: ImageFormat.JPEG,
-    maxWidth: maxWidth, // The height follows from the aspect ratio.
+    maxWidth: 512, // The height follows from the aspect ratio.
     quality: 75,
     timeMs: timeMs,
   );
 }
 
-/// Returns several frames of the same [video], one after the other.
-Stream<Uint8List> framesAt(String video, List<int> timesMs) async* {
-  for (final timeMs in timesMs) {
-    yield await frameAt(video, timeMs, maxWidth: 160);
-  }
+/// Returns a small frame of [video] for each of [timesMs].
+///
+/// This opens the video once, so for a URL it is much faster than calling
+/// [frameAt] for each time.
+Future<List<Uint8List>> framesAt(String video, List<int> timesMs) {
+  return VideoThumbnail.thumbnailsAt(
+    video: video,
+    timesMs: timesMs,
+    imageFormat: ImageFormat.JPEG,
+    maxWidth: 160,
+    quality: 75,
+  );
 }
 
 void main() => runApp(const MyApp());
@@ -58,6 +64,13 @@ class _DemoHomeState extends State<DemoHome> {
   final _picker = ImagePicker();
   final _controller = TextEditingController(text: sampleVideo);
   String _video = sampleVideo;
+  VideoInfo? _info;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadInfo();
+  }
 
   @override
   void dispose() {
@@ -68,7 +81,23 @@ class _DemoHomeState extends State<DemoHome> {
   void _applyVideo() {
     FocusManager.instance.primaryFocus?.unfocus();
     final video = _controller.text.trim();
-    if (video.isNotEmpty && video != _video) setState(() => _video = video);
+    if (video.isEmpty || video == _video) return;
+    setState(() {
+      _video = video;
+      _info = null;
+    });
+    _loadInfo();
+  }
+
+  Future<void> _loadInfo() async {
+    final video = _video;
+    try {
+      final info = await VideoThumbnail.getVideoInfo(video: video);
+      if (mounted && video == _video) setState(() => _info = info);
+    } on Exception catch (e) {
+      // The examples show why the video can't be read.
+      debugPrint('No video info: $e');
+    }
   }
 
   Future<void> _pickVideo(ImageSource source) async {
@@ -122,12 +151,24 @@ class _DemoHomeState extends State<DemoHome> {
                 onTapOutside: (_) => _applyVideo(),
               ),
             ),
+            if (_info case final info?)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  '${_seconds(info.duration.inMilliseconds)}, '
+                  '${info.width} x ${info.height} px',
+                ),
+              ),
             Expanded(
               child: TabBarView(
                 children: [
                   // The key starts the example over when the video changes.
-                  TimeExample(key: ValueKey(_video), video: _video),
-                  OptionsExample(video: _video),
+                  TimeExample(
+                    key: ValueKey(_video),
+                    video: _video,
+                    duration: _info?.duration,
+                  ),
+                  OptionsExample(video: _video, duration: _info?.duration),
                 ],
               ),
             ),
@@ -140,9 +181,12 @@ class _DemoHomeState extends State<DemoHome> {
 
 /// Shows the frame at the time selected with a slider, and a strip of frames.
 class TimeExample extends StatefulWidget {
-  const TimeExample({super.key, required this.video});
+  const TimeExample({super.key, required this.video, this.duration});
 
   final String video;
+
+  /// Null until it is known.
+  final Duration? duration;
 
   @override
   State<TimeExample> createState() => _TimeExampleState();
@@ -150,15 +194,12 @@ class TimeExample extends StatefulWidget {
 
 class _TimeExampleState extends State<TimeExample>
     with AutomaticKeepAliveClientMixin {
-  static const _stripTimesMs = [0, 1000, 2000, 3000, 4000, 5000, 6000];
+  static const _stripLength = 8;
 
-  final _strip = <Uint8List>[];
-  late final StreamSubscription<Uint8List> _stripSubscription;
+  List<int> _stripTimesMs = const [];
+  List<Uint8List> _strip = const [];
   late Future<Thumbnail> _thumbnail;
   int _timeMs = 0;
-
-  // The plugin doesn't report the length of a video.
-  int get _maxTimeMs => widget.video == sampleVideo ? 7000 : 30000;
 
   @override
   bool get wantKeepAlive => true;
@@ -167,17 +208,31 @@ class _TimeExampleState extends State<TimeExample>
   void initState() {
     super.initState();
     _thumbnail = _load()..ignore();
-    _stripSubscription = framesAt(widget.video, _stripTimesMs).listen(
-      (frame) => setState(() => _strip.add(frame)),
-      // The strip ends early if the video does. The preview shows other errors.
-      onError: (Object _) {},
-    );
+    _loadStrip();
   }
 
   @override
-  void dispose() {
-    _stripSubscription.cancel();
-    super.dispose();
+  void didUpdateWidget(TimeExample oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.duration != oldWidget.duration) _loadStrip();
+  }
+
+  Future<void> _loadStrip() async {
+    final durationMs = widget.duration?.inMilliseconds ?? 0;
+    if (durationMs == 0) return;
+    final timesMs = [
+      for (var i = 0; i < _stripLength; i++) durationMs * i ~/ _stripLength,
+    ];
+    try {
+      final strip = await framesAt(widget.video, timesMs);
+      if (!mounted) return;
+      setState(() {
+        _stripTimesMs = timesMs;
+        _strip = strip;
+      });
+    } on Exception catch (e) {
+      debugPrint('No strip: $e');
+    }
   }
 
   // Callers ignore() errors: the preview shows them, once it is on screen.
@@ -206,7 +261,7 @@ class _TimeExampleState extends State<TimeExample>
         LabeledSlider(
           label: 'Time: ${_seconds(_timeMs)}',
           value: _timeMs,
-          max: _maxTimeMs,
+          max: _lastTimeMs(widget.duration),
           step: 100,
           onChanged: (v) => setState(() => _timeMs = v),
           // Loads one frame per drag instead of one per slider step.
@@ -237,9 +292,12 @@ class _TimeExampleState extends State<TimeExample>
 
 /// Creates a thumbnail in memory or as a file, with every option of the plugin.
 class OptionsExample extends StatefulWidget {
-  const OptionsExample({super.key, required this.video});
+  const OptionsExample({super.key, required this.video, this.duration});
 
   final String video;
+
+  /// Null until it is known.
+  final Duration? duration;
 
   @override
   State<OptionsExample> createState() => _OptionsExampleState();
@@ -253,10 +311,17 @@ class _OptionsExampleState extends State<OptionsExample>
   int _maxHeight = 0;
   int _timeMs = 0;
   int _quality = 75;
+  bool _fast = false;
   bool _attachHeaders = false;
 
   @override
   bool get wantKeepAlive => true;
+
+  @override
+  void didUpdateWidget(OptionsExample oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.video != oldWidget.video) _timeMs = 0;
+  }
 
   Map<String, String>? get _headers => _attachHeaders
       ? const {'USERHEADER1': 'value 1', 'USERHEADER2': 'value 2'}
@@ -271,6 +336,7 @@ class _OptionsExampleState extends State<OptionsExample>
       maxHeight: _maxHeight,
       timeMs: _timeMs,
       quality: _quality,
+      accuracy: _fast ? FrameAccuracy.fast : FrameAccuracy.exact,
     );
     return (bytes: bytes, caption: 'In memory, ${await _describe(bytes)}');
   }
@@ -286,6 +352,7 @@ class _OptionsExampleState extends State<OptionsExample>
       maxHeight: _maxHeight,
       timeMs: _timeMs,
       quality: _quality,
+      accuracy: _fast ? FrameAccuracy.fast : FrameAccuracy.exact,
     );
     final bytes = await file.readAsBytes();
     return (
@@ -338,7 +405,7 @@ class _OptionsExampleState extends State<OptionsExample>
         LabeledSlider(
           label: 'Time: ${_seconds(_timeMs)}',
           value: _timeMs,
-          max: 7000,
+          max: _lastTimeMs(widget.duration),
           step: 100,
           onChanged: (v) => setState(() => _timeMs = v),
         ),
@@ -366,6 +433,12 @@ class _OptionsExampleState extends State<OptionsExample>
           onChanged: _format == ImageFormat.PNG
               ? null
               : (v) => setState(() => _quality = v),
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Fast: use a nearby keyframe'),
+          value: _fast,
+          onChanged: kIsWeb ? null : (v) => setState(() => _fast = v),
         ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
@@ -461,15 +534,15 @@ class LabeledSlider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final onChanged = this.onChanged;
+    final onChanged = max < step ? null : this.onChanged;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(label),
         Slider(
           value: value.toDouble(),
-          max: max.toDouble(),
-          divisions: max ~/ step,
+          max: math.max(max, step).toDouble(),
+          divisions: math.max(max ~/ step, 1),
           onChanged: onChanged == null ? null : (v) => onChanged(v.round()),
           onChangeEnd: (v) => onChangeEnd?.call(v.round()),
         ),
@@ -477,6 +550,10 @@ class LabeledSlider extends StatelessWidget {
     );
   }
 }
+
+/// The last slider step within a video, or 0 if its [duration] is unknown.
+int _lastTimeMs(Duration? duration) =>
+    (duration?.inMilliseconds ?? 0) ~/ 100 * 100;
 
 String _seconds(int timeMs) => '${(timeMs / 1000).toStringAsFixed(1)} s';
 

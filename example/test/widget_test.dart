@@ -17,19 +17,32 @@ void main() {
     requests = [];
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
-          requests.add(call.arguments as Map<Object?, Object?>);
-          return onePixelPng;
+          final arguments = call.arguments as Map<Object?, Object?>;
+          if (call.method == 'info') {
+            return {
+              'durationMs': 8000,
+              'width': 1280,
+              'height': 720,
+              'rotation': 0,
+            };
+          }
+          requests.add(arguments);
+          return switch (arguments['timesMs']) {
+            final List<Object?> times => [for (final _ in times) onePixelPng],
+            _ => onePixelPng,
+          };
         });
   });
 
-  testWidgets('loads a strip of frames, one per second', (tester) async {
+  testWidgets('shows the video info and a strip of frames', (tester) async {
     await tester.pumpWidget(const MyApp());
     await tester.pumpAndSettle();
 
-    final strip = requests.where((r) => r['maxw'] == 160);
-    expect(strip.map((r) => r['timeMs']), [
-      for (var second = 0; second <= 6; second++) second * 1000,
+    final strip = requests.singleWhere((r) => r.containsKey('timesMs'));
+    expect(strip['timesMs'], [
+      for (var second = 0; second < 8; second++) second * 1000,
     ]);
+    expect(find.text('8.0 s, 1280 x 720 px'), findsOneWidget);
     expect(find.text('Frame at 0.0 s'), findsOneWidget);
   });
 
@@ -38,11 +51,11 @@ void main() {
     await tester.pumpAndSettle();
     requests.clear();
 
-    await tester.tap(find.byType(Slider)); // The middle of 7 seconds.
+    await tester.tap(find.byType(Slider)); // The middle of 8 seconds.
     await tester.pumpAndSettle();
 
-    expect(requests.single['timeMs'], 3500);
-    expect(find.text('Frame at 3.5 s'), findsOneWidget);
+    expect(requests.single['timeMs'], 4000);
+    expect(find.text('Frame at 4.0 s'), findsOneWidget);
 
     await tester.ensureVisible(find.text('2.0 s'));
     await tester.pumpAndSettle();

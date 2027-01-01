@@ -5,7 +5,9 @@ import 'dart:math' as math;
 import 'package:cross_file/cross_file.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_web_plugins/flutter_web_plugins.dart';
+import 'package:get_video_thumbnail/src/frame_accuracy.dart';
 import 'package:get_video_thumbnail/src/image_format.dart';
+import 'package:get_video_thumbnail/src/video_info.dart';
 import 'package:get_video_thumbnail/src/video_thumbnail_platform.dart';
 import 'package:web/web.dart' as web;
 
@@ -51,6 +53,7 @@ class VideoThumbnailWeb extends VideoThumbnailPlatform {
     required int maxWidth,
     int? timeMs,
     required int quality,
+    required FrameAccuracy accuracy,
   }) async {
     final blobs = <web.Blob>[];
 
@@ -85,6 +88,7 @@ class VideoThumbnailWeb extends VideoThumbnailPlatform {
     required int maxWidth,
     int? timeMs,
     required int quality,
+    required FrameAccuracy accuracy,
   }) async {
     final blob = await _createThumbnail(
       videoSrc: video,
@@ -108,6 +112,7 @@ class VideoThumbnailWeb extends VideoThumbnailPlatform {
     required int maxWidth,
     int? timeMs,
     required int quality,
+    required FrameAccuracy accuracy,
   }) async {
     final blob = await _createThumbnail(
       videoSrc: video,
@@ -118,12 +123,63 @@ class VideoThumbnailWeb extends VideoThumbnailPlatform {
       timeMs: timeMs ?? 0,
       quality: quality,
     );
-    final path = web.URL.createObjectURL(blob);
-    final file = XFile(path, mimeType: blob.type);
-    final bytes = await file.readAsBytes();
-    web.URL.revokeObjectURL(path);
+    return _readBlob(blob);
+  }
 
-    return bytes;
+  @override
+  Future<List<Uint8List>> thumbnailsAt({
+    required String video,
+    required List<int> timesMs,
+    required Map<String, String>? headers,
+    required ImageFormat imageFormat,
+    required int maxHeight,
+    required int maxWidth,
+    required int quality,
+    required FrameAccuracy accuracy,
+  }) {
+    return _withVideo(video, headers, (element) async {
+      final frames = <Uint8List>[];
+      for (final timeMs in timesMs) {
+        final blob = await _captureFrame(
+          element,
+          imageFormat: imageFormat,
+          maxHeight: maxHeight,
+          maxWidth: maxWidth,
+          timeMs: timeMs,
+          quality: quality,
+        );
+        frames.add(await _readBlob(blob));
+      }
+      return frames;
+    });
+  }
+
+  @override
+  Future<VideoInfo> getVideoInfo({
+    required String video,
+    required Map<String, String>? headers,
+  }) {
+    return _withVideo(video, headers, (element) async {
+      if (element.videoWidth == 0) {
+        throw PlatformException(
+          code: 'NO_VIDEO_TRACK',
+          message: 'No video track found.',
+        );
+      }
+      final seconds = element.duration;
+      return VideoInfo(
+        duration: seconds.isFinite
+            ? Duration(milliseconds: (seconds * 1000).round())
+            : Duration.zero,
+        width: element.videoWidth,
+        height: element.videoHeight,
+      );
+    });
+  }
+
+  Future<Uint8List> _readBlob(web.Blob blob) async {
+    final buffer = await blob.arrayBuffer().toDart;
+    return buffer.toDart.asUint8List();
   }
 
   Future<web.Blob> _createThumbnail({
@@ -134,128 +190,168 @@ class VideoThumbnailWeb extends VideoThumbnailPlatform {
     required int maxWidth,
     required int quality,
     int timeMs = 0,
-  }) async {
-    final completer = Completer<web.Blob>();
+  }) {
+    return _withVideo(
+      videoSrc,
+      headers,
+      (element) => _captureFrame(
+        element,
+        imageFormat: imageFormat,
+        maxHeight: maxHeight,
+        maxWidth: maxWidth,
+        timeMs: timeMs,
+        quality: quality,
+      ),
+    );
+  }
 
+  /// Calls [action] with [videoSrc] once its size and duration are known, and
+  /// releases the video afterwards.
+  Future<T> _withVideo<T>(
+    String videoSrc,
+    Map<String, String>? headers,
+    Future<T> Function(web.HTMLVideoElement video) action,
+  ) async {
     final video = web.document.createElement('video') as web.HTMLVideoElement;
-    final timeSec = math.max(timeMs / 1000, 0);
-    final fetchVideo = headers != null && headers.isNotEmpty;
+    String? objectUrl;
 
-    video.addEventListener(
-      'loadedmetadata',
-      (web.Event event) {
-        video.currentTime = timeSec;
-
-        if (fetchVideo) {
-          web.URL.revokeObjectURL(video.src);
-        }
-      }.toJS,
-    );
-
-    video.addEventListener(
-      'seeked',
-      (web.Event e) {
-        if (!completer.isCompleted) {
-          final canvas =
-              web.document.createElement('canvas') as web.HTMLCanvasElement;
-          final ctx = canvas.getContext('2d')! as web.CanvasRenderingContext2D;
-
-          if (maxWidth == 0 && maxHeight == 0) {
-            canvas
-              ..width = video.videoWidth
-              ..height = video.videoHeight;
-            ctx.drawImage(video, 0, 0);
-          } else {
-            final aspectRatio = video.videoWidth / video.videoHeight;
-            if (maxWidth == 0) {
-              maxWidth = (maxHeight * aspectRatio).round();
-            } else if (maxHeight == 0) {
-              maxHeight = (maxWidth / aspectRatio).round();
-            }
-
-            final inputAspectRatio = maxWidth / maxHeight;
-            if (aspectRatio > inputAspectRatio) {
-              maxHeight = (maxWidth / aspectRatio).round();
-            } else {
-              maxWidth = (maxHeight * aspectRatio).round();
-            }
-
-            canvas
-              ..width = maxWidth
-              ..height = maxHeight;
-            ctx.drawImage(video, 0, 0, maxWidth, maxHeight);
-          }
-
-          try {
-            canvas.toBlob(
-              (web.Blob? blob) {
-                if (completer.isCompleted) return;
-                if (blob == null) {
-                  completer.completeError(
-                    PlatformException(
-                      code: 'CANVAS_EXPORT_ERROR',
-                      message: 'Canvas could not be exported to a blob.',
-                    ),
-                  );
-                } else {
-                  completer.complete(blob);
-                }
-              }.toJS,
-              _imageFormatToCanvasFormat(imageFormat),
-              (quality / 100).toJS,
-            );
-          } catch (e, s) {
-            completer.completeError(
-              PlatformException(
-                code: 'CANVAS_EXPORT_ERROR',
-                details: e,
-                stacktrace: s.toString(),
-              ),
-              s,
-            );
-          }
-        }
-      }.toJS,
-    );
-
-    video.addEventListener(
-      'error',
-      (web.Event e) {
-        // The Event itself (e) doesn't contain info about the actual error.
-        // We need to look at the HTMLMediaElement.error.
-        // See: https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/error
-        if (!completer.isCompleted) {
-          final error = video.error!;
-          completer.completeError(
-            PlatformException(
-              code: _kErrorValueToErrorName[error.code]!,
-              message: error.message != ''
-                  ? error.message
-                  : _kDefaultErrorMessage,
-              details: _kErrorValueToErrorDescription[error.code],
-            ),
-          );
-        }
-      }.toJS,
-    );
-
-    if (fetchVideo) {
-      try {
+    try {
+      if (headers != null && headers.isNotEmpty) {
         final blob = await _fetchVideoByHeaders(
           videoSrc: videoSrc,
           headers: headers,
         );
-
-        video.src = web.URL.createObjectURL(blob);
-      } catch (e, s) {
-        completer.completeError(e, s);
+        objectUrl = web.URL.createObjectURL(blob);
+      } else {
+        video.crossOrigin = 'Anonymous';
       }
-    } else {
+
+      await _waitFor(
+        video,
+        'loadedmetadata',
+        () => video.src = objectUrl ?? videoSrc,
+      );
+      return await action(video);
+    } finally {
       video
-        ..crossOrigin = 'Anonymous'
-        ..src = videoSrc;
+        ..removeAttribute('src')
+        ..load();
+      if (objectUrl != null) web.URL.revokeObjectURL(objectUrl);
+    }
+  }
+
+  /// Calls [start], and waits for [video] to send the event called [type].
+  Future<void> _waitFor(
+    web.HTMLVideoElement video,
+    String type,
+    void Function() start,
+  ) async {
+    final completer = Completer<void>();
+
+    final onEvent = (web.Event _) {
+      if (!completer.isCompleted) completer.complete();
+    }.toJS;
+
+    final onError = (web.Event _) {
+      if (completer.isCompleted) return;
+      // The Event itself doesn't contain info about the actual error.
+      // We need to look at the HTMLMediaElement.error.
+      // See: https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/error
+      final error = video.error!;
+      completer.completeError(
+        PlatformException(
+          code: _kErrorValueToErrorName[error.code]!,
+          message: error.message != '' ? error.message : _kDefaultErrorMessage,
+          details: _kErrorValueToErrorDescription[error.code],
+        ),
+      );
+    }.toJS;
+
+    video
+      ..addEventListener(type, onEvent)
+      ..addEventListener('error', onError);
+    try {
+      start();
+      await completer.future;
+    } finally {
+      video
+        ..removeEventListener(type, onEvent)
+        ..removeEventListener('error', onError);
+    }
+  }
+
+  Future<web.Blob> _captureFrame(
+    web.HTMLVideoElement video, {
+    required ImageFormat imageFormat,
+    required int maxHeight,
+    required int maxWidth,
+    required int timeMs,
+    required int quality,
+  }) async {
+    await _waitFor(
+      video,
+      'seeked',
+      () => video.currentTime = math.max(timeMs / 1000, 0),
+    );
+
+    final canvas =
+        web.document.createElement('canvas') as web.HTMLCanvasElement;
+    final ctx = canvas.getContext('2d')! as web.CanvasRenderingContext2D;
+
+    if (maxWidth == 0 && maxHeight == 0) {
+      canvas
+        ..width = video.videoWidth
+        ..height = video.videoHeight;
+      ctx.drawImage(video, 0, 0);
+    } else {
+      final aspectRatio = video.videoWidth / video.videoHeight;
+      if (maxWidth == 0) {
+        maxWidth = (maxHeight * aspectRatio).round();
+      } else if (maxHeight == 0) {
+        maxHeight = (maxWidth / aspectRatio).round();
+      }
+
+      final inputAspectRatio = maxWidth / maxHeight;
+      if (aspectRatio > inputAspectRatio) {
+        maxHeight = (maxWidth / aspectRatio).round();
+      } else {
+        maxWidth = (maxHeight * aspectRatio).round();
+      }
+
+      canvas
+        ..width = maxWidth
+        ..height = maxHeight;
+      ctx.drawImage(video, 0, 0, maxWidth, maxHeight);
     }
 
+    final completer = Completer<web.Blob>();
+    try {
+      canvas.toBlob(
+        (web.Blob? blob) {
+          if (blob == null) {
+            completer.completeError(
+              PlatformException(
+                code: 'CANVAS_EXPORT_ERROR',
+                message: 'Canvas could not be exported to a blob.',
+              ),
+            );
+          } else {
+            completer.complete(blob);
+          }
+        }.toJS,
+        _imageFormatToCanvasFormat(imageFormat),
+        (quality / 100).toJS,
+      );
+    } catch (e, s) {
+      completer.completeError(
+        PlatformException(
+          code: 'CANVAS_EXPORT_ERROR',
+          details: e,
+          stacktrace: s.toString(),
+        ),
+        s,
+      );
+    }
     return completer.future;
   }
 

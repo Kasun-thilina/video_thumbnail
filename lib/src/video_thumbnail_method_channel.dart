@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:cross_file/cross_file.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:get_video_thumbnail/src/frame_accuracy.dart';
 import 'package:get_video_thumbnail/src/image_format.dart';
+import 'package:get_video_thumbnail/src/video_info.dart';
 import 'package:get_video_thumbnail/src/video_thumbnail_platform.dart';
 
 /// An implementation of [VideoThumbnailPlatform] that uses method channels.
@@ -31,6 +33,20 @@ class MethodChannelVideoThumbnail extends VideoThumbnailPlatform {
 
       case 'result#data':
         _resolveDataCall(call);
+        return;
+
+      case 'result#frames':
+        _resolveFuture(
+          call.arguments['callId'],
+          _parseFrames(call.arguments['result']),
+        );
+        return;
+
+      case 'result#info':
+        _resolveFuture(
+          call.arguments['callId'],
+          _parseInfo(call.arguments['result']),
+        );
         return;
 
       case 'result#error':
@@ -65,6 +81,16 @@ class MethodChannelVideoThumbnail extends VideoThumbnailPlatform {
 
     _resolveFuture(callId, Uint8List.fromList(result));
   }
+
+  List<Uint8List> _parseFrames(dynamic result) =>
+      (result as List).cast<Uint8List>().toList();
+
+  VideoInfo _parseInfo(dynamic result) => VideoInfo(
+    duration: Duration(milliseconds: result['durationMs']),
+    width: result['width'],
+    height: result['height'],
+    rotation: result['rotation'],
+  );
 
   void _resolveError(MethodCall call) {
     final Object error = call.arguments['result'];
@@ -106,6 +132,7 @@ class MethodChannelVideoThumbnail extends VideoThumbnailPlatform {
     required int maxWidth,
     int? timeMs,
     required int quality,
+    required FrameAccuracy accuracy,
   }) async {
     if (defaultTargetPlatform == TargetPlatform.iOS) {
       final results = <XFile>[];
@@ -121,6 +148,7 @@ class MethodChannelVideoThumbnail extends VideoThumbnailPlatform {
             maxWidth: maxWidth,
             timeMs: timeMs,
             quality: quality,
+            accuracy: accuracy,
           ),
         );
       }
@@ -140,6 +168,7 @@ class MethodChannelVideoThumbnail extends VideoThumbnailPlatform {
       'maxw': maxWidth,
       'timeMs': _getTimeMsValue(timeMs),
       'quality': quality,
+      'fast': accuracy == FrameAccuracy.fast,
     };
 
     final result = await methodChannel.invokeMethod('files', reqMap);
@@ -161,6 +190,7 @@ class MethodChannelVideoThumbnail extends VideoThumbnailPlatform {
     required int maxWidth,
     int? timeMs,
     required int quality,
+    required FrameAccuracy accuracy,
   }) async {
     final (completer, callId) = _createCompleterAndCallId<XFile>();
 
@@ -174,6 +204,7 @@ class MethodChannelVideoThumbnail extends VideoThumbnailPlatform {
       'maxw': maxWidth,
       'timeMs': _getTimeMsValue(timeMs),
       'quality': quality,
+      'fast': accuracy == FrameAccuracy.fast,
     };
 
     final result = await methodChannel.invokeMethod('file', reqMap);
@@ -195,6 +226,7 @@ class MethodChannelVideoThumbnail extends VideoThumbnailPlatform {
     required int maxWidth,
     int? timeMs,
     required int quality,
+    required FrameAccuracy accuracy,
   }) async {
     final (completer, callId) = _createCompleterAndCallId<Uint8List>();
 
@@ -207,12 +239,65 @@ class MethodChannelVideoThumbnail extends VideoThumbnailPlatform {
       'maxw': maxWidth,
       'timeMs': _getTimeMsValue(timeMs),
       'quality': quality,
+      'fast': accuracy == FrameAccuracy.fast,
     };
 
     final result = await methodChannel.invokeMethod('data', reqMap);
 
     if (result != true) {
       _resolveFuture(callId, result);
+    }
+
+    return completer.future;
+  }
+
+  @override
+  Future<List<Uint8List>> thumbnailsAt({
+    required String video,
+    required List<int> timesMs,
+    required Map<String, String>? headers,
+    required ImageFormat imageFormat,
+    required int maxHeight,
+    required int maxWidth,
+    required int quality,
+    required FrameAccuracy accuracy,
+  }) async {
+    final (completer, callId) = _createCompleterAndCallId<List<Uint8List>>();
+
+    final result = await methodChannel.invokeMethod('frames', {
+      'callId': callId,
+      'video': video,
+      'timesMs': timesMs,
+      'headers': headers,
+      'format': imageFormat.index,
+      'maxh': maxHeight,
+      'maxw': maxWidth,
+      'quality': quality,
+      'fast': accuracy == FrameAccuracy.fast,
+    });
+
+    if (result != true) {
+      _resolveFuture(callId, _parseFrames(result));
+    }
+
+    return completer.future;
+  }
+
+  @override
+  Future<VideoInfo> getVideoInfo({
+    required String video,
+    required Map<String, String>? headers,
+  }) async {
+    final (completer, callId) = _createCompleterAndCallId<VideoInfo>();
+
+    final result = await methodChannel.invokeMethod('info', {
+      'callId': callId,
+      'video': video,
+      'headers': headers,
+    });
+
+    if (result != true) {
+      _resolveFuture(callId, _parseInfo(result));
     }
 
     return completer.future;

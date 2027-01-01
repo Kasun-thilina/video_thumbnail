@@ -37,6 +37,8 @@
     int maxw = [[_args objectForKey:@"maxw"] intValue];
     int timeMs = [[_args objectForKey:@"timeMs"] intValue];
     int quality = [[_args objectForKey:@"quality"] intValue];
+    BOOL fast = [[_args objectForKey:@"fast"] boolValue];
+    NSArray<NSNumber *> *timesMs = _args[@"timesMs"];
     _args = nil;
     bool isLocalFile = [file hasPrefix:@"file://"] || [file hasPrefix:@"/"];
     
@@ -48,7 +50,7 @@
         dispatch_async(dispatch_get_global_queue( DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^(void){
             //Background Thread
             NSError *error = nil;
-            NSData *data = [GetVideoThumbnailPlugin generateThumbnail:url headers:headers format:format maxHeight:maxh maxWidth:maxw timeMs:timeMs quality:quality error:&error];
+            NSData *data = [GetVideoThumbnailPlugin generateThumbnail:url headers:headers format:format maxHeight:maxh maxWidth:maxw timeMs:timeMs quality:quality fast:fast error:&error];
             if( data != nil ) {
                 result( data );
             } else {
@@ -65,7 +67,7 @@
             //Background Thread
            
             NSError *error = nil;
-            NSData *data = [GetVideoThumbnailPlugin generateThumbnail:url headers:headers format:format maxHeight:maxh maxWidth:maxw timeMs:timeMs quality:quality error:&error];
+            NSData *data = [GetVideoThumbnailPlugin generateThumbnail:url headers:headers format:format maxHeight:maxh maxWidth:maxw timeMs:timeMs quality:quality fast:fast error:&error];
             if( data == nil ) {
                 result( [GetVideoThumbnailPlugin thumbnailError:error] );
                 return;
@@ -96,6 +98,51 @@
             }
         });
         
+    } else if ([@"frames" isEqualToString:call.method]) {
+        dispatch_async(dispatch_get_global_queue( DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^(void){
+            AVAssetImageGenerator *generator = [GetVideoThumbnailPlugin generatorForURL:url headers:headers maxHeight:maxh maxWidth:maxw fast:fast];
+            NSMutableArray<NSData *> *frames = [NSMutableArray arrayWithCapacity:timesMs.count];
+            for( NSNumber *time in timesMs ) {
+                NSData *data = nil;
+                NSError *error = nil;
+                @autoreleasepool {
+                    data = [GetVideoThumbnailPlugin frameFrom:generator timeMs:time.intValue format:format quality:quality error:&error];
+                }
+                if( data == nil ) {
+                    result( [GetVideoThumbnailPlugin thumbnailError:error] );
+                    return;
+                }
+                [frames addObject:data];
+            }
+            result( frames );
+        });
+        
+    } else if ([@"info" isEqualToString:call.method]) {
+        AVURLAsset *asset = [GetVideoThumbnailPlugin assetForURL:url headers:headers];
+        [asset loadValuesAsynchronouslyForKeys:@[@"tracks", @"duration"] completionHandler:^{
+            NSError *error = nil;
+            if( [asset statusOfValueForKey:@"tracks" error:&error] != AVKeyValueStatusLoaded ||
+                [asset statusOfValueForKey:@"duration" error:&error] != AVKeyValueStatusLoaded ) {
+                result( [GetVideoThumbnailPlugin infoError:error] );
+                return;
+            }
+            AVAssetTrack *track = [[asset tracksWithMediaType:AVMediaTypeVideo] firstObject];
+            if( track == nil ) {
+                result( [GetVideoThumbnailPlugin infoError:nil] );
+                return;
+            }
+            CGAffineTransform transform = track.preferredTransform;
+            CGSize size = CGSizeApplyAffineTransform( track.naturalSize, transform );
+            long degrees = lround( atan2( transform.b, transform.a ) * 180.0 / M_PI );
+            long long durationMs = CMTIME_IS_NUMERIC( asset.duration ) ? llround( CMTimeGetSeconds( asset.duration ) * 1000.0 ) : 0;
+            result( @{
+                @"durationMs" : @(durationMs),
+                @"width" : @(lround( fabs( size.width ) )),
+                @"height" : @(lround( fabs( size.height ) )),
+                @"rotation" : @(( degrees + 360 ) % 360)
+            } );
+        }];
+        
     } else {
         result(FlutterMethodNotImplemented);
     }
@@ -119,17 +166,34 @@
                                details:error.localizedDescription];
 }
 
-/// Returns nil on failure. `outError` is set if the frame could not be read from the video.
-+ (NSData *)generateThumbnail:(NSURL*)url headers:(NSMutableDictionary*)headers  format:(int)format maxHeight:(int)maxh maxWidth:(int)maxw timeMs:(int)timeMs quality:(int)quality error:(NSError **)outError {
-    
-    AVURLAsset *asset = [[AVURLAsset alloc] initWithURL:url options: [headers isEqual:[NSNull null]] ? nil : @{@"AVURLAssetHTTPHeaderFieldsKey" : headers}];
-    AVAssetImageGenerator *imgGenerator = [[AVAssetImageGenerator alloc] initWithAsset:asset];
++ (FlutterError *)infoError:(NSError *)error {
+    if( error == nil ) {
+        return [FlutterError errorWithCode:@"Video Error" message:@"No video track found" details:nil];
+    }
+    return [GetVideoThumbnailPlugin thumbnailError:error];
+}
+
++ (AVURLAsset *)assetForURL:(NSURL *)url headers:(NSMutableDictionary *)headers {
+    return [[AVURLAsset alloc] initWithURL:url options: [headers isEqual:[NSNull null]] ? nil : @{@"AVURLAssetHTTPHeaderFieldsKey" : headers}];
+}
+
++ (AVAssetImageGenerator *)generatorForURL:(NSURL *)url headers:(NSMutableDictionary *)headers maxHeight:(int)maxh maxWidth:(int)maxw fast:(BOOL)fast {
+    AVAssetImageGenerator *imgGenerator = [[AVAssetImageGenerator alloc] initWithAsset:[GetVideoThumbnailPlugin assetForURL:url headers:headers]];
     
     imgGenerator.appliesPreferredTrackTransform = YES;
     imgGenerator.maximumSize = CGSizeMake((CGFloat)maxw, (CGFloat)maxh);
-    imgGenerator.requestedTimeToleranceBefore = kCMTimeZero;
-    imgGenerator.requestedTimeToleranceAfter = CMTimeMake(100, 1000);
-    
+    imgGenerator.requestedTimeToleranceBefore = fast ? kCMTimePositiveInfinity : kCMTimeZero;
+    imgGenerator.requestedTimeToleranceAfter = fast ? kCMTimePositiveInfinity : CMTimeMake(100, 1000);
+    return imgGenerator;
+}
+
++ (NSData *)generateThumbnail:(NSURL*)url headers:(NSMutableDictionary*)headers  format:(int)format maxHeight:(int)maxh maxWidth:(int)maxw timeMs:(int)timeMs quality:(int)quality fast:(BOOL)fast error:(NSError **)outError {
+    AVAssetImageGenerator *generator = [GetVideoThumbnailPlugin generatorForURL:url headers:headers maxHeight:maxh maxWidth:maxw fast:fast];
+    return [GetVideoThumbnailPlugin frameFrom:generator timeMs:timeMs format:format quality:quality error:outError];
+}
+
+/// Returns nil on failure. `outError` is set if the frame could not be read from the video.
++ (NSData *)frameFrom:(AVAssetImageGenerator *)imgGenerator timeMs:(int)timeMs format:(int)format quality:(int)quality error:(NSError **)outError {
     NSError *error = nil;
     CGImageRef cgImage = [imgGenerator copyCGImageAtTime:CMTimeMake(timeMs, 1000) actualTime:nil error:&error];
     

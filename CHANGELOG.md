@@ -1,4 +1,9 @@
 ## Unreleased
+**New features**
+* `getVideoInfo` returns the duration, size and rotation of a video as a `VideoInfo`. The size is as displayed, after rotation. The duration is `Duration.zero` if unknown, and the rotation is null on the web
+* `thumbnailsAt` creates a thumbnail for each of several times of one video, in order. It opens the video once: 2 to 5 times faster than separate calls for a URL in our tests, about the same for a local file
+* `accuracy: FrameAccuracy.fast` uses a nearby keyframe instead of the exact frame, in all thumbnail methods. It was about 3 times faster for a local video on an Android phone. The default is still `FrameAccuracy.exact`, and the web ignores this option
+
 **Behavior changes**
 * Requires Flutter 3.44 / Dart 3.12 or later
 * Thumbnails saved to a folder, or from a URL without a `thumbnailPath`, get a unique name per video and `timeMs`, e.g. `clip_1a2b3c4d.png` instead of `clip.png`, so they no longer overwrite each other. Use the path of the returned `XFile`. Full file paths and files saved next to the video keep their names
@@ -9,7 +14,8 @@
 * Fixed `content://` videos, and URLs without a `thumbnailPath`
 * Fixed local videos failing on Android 10+ without `timeMs`, unless both `maxWidth` and `maxHeight` were set
 * Fixed the file names of videos without an extension
-* Runs at most 4 requests at once to limit memory use
+* Runs at most 4 requests at once to limit memory use, and frees full-size frames right after scaling them
+* Requests still waiting when the Flutter engine is detached are dropped
 
 **iOS**
 * Fixed `thumbnailFile` and `thumbnailFiles` always failing with a `TypeError`
@@ -19,11 +25,14 @@
 
 **Web**
 * HTTP errors such as 404 are now reported when a video is requested with `headers`
+* The video element is released as soon as the thumbnails are created, which also ends its download
 
 **API, docs and example**
 * `ImageFormat` is exported from `get_video_thumbnail.dart`, importing `index.dart` is no longer needed
+* Added `getVideoInfo`, `thumbnailsAt` and `accuracy` to the usage guide, and tables of all methods and parameters
 * Documented how `timeMs` behaves on each platform, and corrected the return types and size limits in the README
-* Rebuilt the example app, with a new example that picks a frame by time, and updated it for iOS 27, AGP 9 and Swift Package Manager
+* Rebuilt the example app, with a new example that picks a frame by time and shows a timeline, and updated it for iOS 27, AGP 9 and Swift Package Manager
+* Added tests for the example app, the new methods and the direct replies of iOS
 
 ## 0.9.1
 * Fix web compile failure on newer Dart by replacing the `setRequestHeader` JS interop tear-off with an explicit closure

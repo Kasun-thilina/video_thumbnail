@@ -62,50 +62,15 @@ class GetVideoThumbnailPlugin : FlutterPlugin, MethodCallHandler {
         val callId = args?.get("callId") as Int
 
         when (method) {
-            "files" -> {
-                result.success(true)
-                executor.execute {
-                    try {
-                        processFiles(args, result)
-                    } catch (e: Exception) {
-                        try {
-                            onResult("result#error", callId, Log.getStackTraceString(e))
-                        } catch (e2: Exception) {
-                            onResult("result#error", callId, e2.toString())
-                        }
-                    }
-                }
-            }
+            "files" -> execute(callId, result) { processFiles(args) }
 
-            "file" -> {
-                result.success(true)
-                executor.execute {
-                    try {
-                        processFile(args, result)
-                    } catch (e: Exception) {
-                        try {
-                            onResult("result#error", callId, Log.getStackTraceString(e))
-                        } catch (e2: Exception) {
-                            onResult("result#error", callId, e2.toString())
-                        }
-                    }
-                }
-            }
+            "file" -> execute(callId, result) { processFile(args) }
 
-            "data" -> {
-                result.success(true)
-                executor.execute {
-                    try {
-                        processData(args, result)
-                    } catch (e: Exception) {
-                        try {
-                            onResult("result#error", callId, Log.getStackTraceString(e))
-                        } catch (e2: Exception) {
-                            onResult("result#error", callId, e2.toString())
-                        }
-                    }
-                }
-            }
+            "data" -> execute(callId, result) { processData(args) }
+
+            "frames" -> execute(callId, result) { processFrames(args) }
+
+            "info" -> execute(callId, result) { processInfo(args) }
 
             "getPlatformVersion" -> {
                 result.success("Android ${android.os.Build.VERSION.RELEASE}")
@@ -115,13 +80,29 @@ class GetVideoThumbnailPlugin : FlutterPlugin, MethodCallHandler {
         }
     }
 
+    /** Acknowledges the call, and runs [action], which sends the actual result later. */
+    private fun execute(callId: Int, result: Result, action: () -> Unit) {
+        result.success(true)
+        executor.execute {
+            try {
+                action()
+            } catch (e: Exception) {
+                try {
+                    onResult("result#error", callId, Log.getStackTraceString(e))
+                } catch (e2: Exception) {
+                    onResult("result#error", callId, e2.toString())
+                }
+            }
+        }
+    }
+
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         channel.setMethodCallHandler(null)
         executor.queue.clear()
         executor.shutdown()
     }
 
-    private fun processFiles(args: Map<String, Any>, result: Result) {
+    private fun processFiles(args: Map<String, Any>) {
         val callId = args["callId"] as Int
         val videos: List<String> = if (args["videos"] is List<*>) {
             (args["videos"] as? List<*>)
@@ -130,20 +111,13 @@ class GetVideoThumbnailPlugin : FlutterPlugin, MethodCallHandler {
         } else {
             emptyList()
         }
-        val headers: HashMap<String, String> = if (args["headers"] is HashMap<*, *>) {
-            (args["headers"] as? HashMap<*, *>)
-                ?.filter { (key, value) -> key is String && value is String }
-                ?.map { (key, value) -> key as String to value as String }
-                ?.toMap(HashMap())
-                ?: HashMap()
-        } else {
-            HashMap()
-        }
+        val headers = headersOf(args)
         val format = args["format"] as Int
         val maxh = args["maxh"] as Int
         val maxw = args["maxw"] as Int
         val timeMs = args["timeMs"] as Int
         val quality = args["quality"] as Int
+        val fast = args["fast"] as Boolean
         val path = args["path"] as String?
 
         val results = LinkedList<Any>()
@@ -158,7 +132,8 @@ class GetVideoThumbnailPlugin : FlutterPlugin, MethodCallHandler {
                         maxh,
                         maxw,
                         timeMs,
-                        quality
+                        quality,
+                        fast
                     )
                 )
             } catch (e: IOException) {
@@ -169,50 +144,81 @@ class GetVideoThumbnailPlugin : FlutterPlugin, MethodCallHandler {
         onResult("result#files", callId, results)
     }
 
-    private fun processFile(args: Map<String, Any>, result: Result) {
+    private fun processFile(args: Map<String, Any>) {
         val callId = args["callId"] as Int
         val video = args["video"] as String
-        val headers: HashMap<String, String> = if (args["headers"] is HashMap<*, *>) {
-            (args["headers"] as? HashMap<*, *>)
-                ?.filter { (key, value) -> key is String && value is String }
-                ?.map { (key, value) -> key as String to value as String }
-                ?.toMap(HashMap())
-                ?: HashMap()
-        } else {
-            HashMap()
-        }
+        val headers = headersOf(args)
         val format = args["format"] as Int
         val maxh = args["maxh"] as Int
         val maxw = args["maxw"] as Int
         val timeMs = args["timeMs"] as Int
         val quality = args["quality"] as Int
+        val fast = args["fast"] as Boolean
         val path = args["path"] as String?
 
         val thumbnail =
-            buildThumbnailFile(video, headers, path, format, maxh, maxw, timeMs, quality)
+            buildThumbnailFile(video, headers, path, format, maxh, maxw, timeMs, quality, fast)
         onResult("result#file", callId, thumbnail)
     }
 
-    private fun processData(args: Map<String, Any>, result: Result) {
+    private fun processData(args: Map<String, Any>) {
         val callId = args["callId"] as Int
         val video = args["video"] as String
-        val headers: HashMap<String, String> = if (args["headers"] is HashMap<*, *>) {
-            (args["headers"] as? HashMap<*, *>)
-                ?.filter { (key, value) -> key is String && value is String }
-                ?.map { (key, value) -> key as String to value as String }
-                ?.toMap(HashMap())
-                ?: HashMap()
-        } else {
-            HashMap()
-        }
+        val headers = headersOf(args)
         val format = args["format"] as Int
         val maxh = args["maxh"] as Int
         val maxw = args["maxw"] as Int
         val timeMs = args["timeMs"] as Int
         val quality = args["quality"] as Int
+        val fast = args["fast"] as Boolean
 
-        val thumbnail = buildThumbnailData(video, headers, format, maxh, maxw, timeMs, quality)
+        val thumbnail = buildThumbnailData(video, headers, format, maxh, maxw, timeMs, quality, fast)
         onResult("result#data", callId, thumbnail)
+    }
+
+    private fun processFrames(args: Map<String, Any>) {
+        val format = args["format"] as Int
+        val maxh = args["maxh"] as Int
+        val maxw = args["maxw"] as Int
+        val quality = args["quality"] as Int
+        val fast = args["fast"] as Boolean
+
+        val frames = withRetriever(args["video"] as String, headersOf(args)) { retriever ->
+            (args["timesMs"] as List<*>).map { timeMs ->
+                val bitmap = getFrame(retriever, maxh, maxw, timeMs as Int, fast)
+                    ?: throw IOException("No frame found at $timeMs ms")
+                compress(bitmap, format, quality)
+            }
+        }
+        onResult("result#frames", args["callId"] as Int, frames)
+    }
+
+    private fun processInfo(args: Map<String, Any>) {
+        val info = withRetriever(args["video"] as String, headersOf(args)) { retriever ->
+            fun read(key: Int) = retriever.extractMetadata(key)?.toIntOrNull()
+
+            val width = read(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+            val height = read(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+            if (width == null || height == null) throw IOException("No video track found")
+            val rotation = read(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION) ?: 0
+            val sideways = rotation % 180 != 0
+
+            mapOf(
+                "durationMs" to (read(MediaMetadataRetriever.METADATA_KEY_DURATION) ?: 0),
+                "width" to if (sideways) height else width,
+                "height" to if (sideways) width else height,
+                "rotation" to rotation
+            )
+        }
+        onResult("result#info", args["callId"] as Int, info)
+    }
+
+    private fun headersOf(args: Map<String, Any>): HashMap<String, String> {
+        val headers = HashMap<String, String>()
+        (args["headers"] as? Map<*, *>)?.forEach { (key, value) ->
+            if (key is String && value is String) headers[key] = value
+        }
+        return headers
     }
 
     private fun buildThumbnailData(
@@ -222,10 +228,15 @@ class GetVideoThumbnailPlugin : FlutterPlugin, MethodCallHandler {
         maxh: Int,
         maxw: Int,
         timeMs: Int,
-        quality: Int
+        quality: Int,
+        fast: Boolean
     ): ByteArray {
-        val bitmap = createVideoThumbnail(vidPath, headers, maxh, maxw, timeMs)
+        val bitmap = createVideoThumbnail(vidPath, headers, maxh, maxw, timeMs, fast)
             ?: throw NullPointerException()
+        return compress(bitmap, format, quality)
+    }
+
+    private fun compress(bitmap: Bitmap, format: Int, quality: Int): ByteArray {
         val stream = ByteArrayOutputStream()
         bitmap.compress(intToFormat(format), quality, stream)
         bitmap.recycle()
@@ -240,9 +251,10 @@ class GetVideoThumbnailPlugin : FlutterPlugin, MethodCallHandler {
         maxh: Int,
         maxw: Int,
         timeMs: Int,
-        quality: Int
+        quality: Int,
+        fast: Boolean
     ): String {
-        val bytes = buildThumbnailData(vidPath, headers, format, maxh, maxw, timeMs, quality)
+        val bytes = buildThumbnailData(vidPath, headers, format, maxh, maxw, timeMs, quality, fast)
         val ext = formatExt(format)
         val isLocalFile = vidPath.startsWith("/") || vidPath.startsWith("file://")
         var fullpath = replaceExtension(vidPath.removePrefix("file://"), isLocalFile, ext)
@@ -314,92 +326,75 @@ class GetVideoThumbnailPlugin : FlutterPlugin, MethodCallHandler {
         headers: HashMap<String, String>,
         targetH: Int,
         targetW: Int,
-        timeMs: Int
+        timeMs: Int,
+        fast: Boolean
     ): Bitmap? {
-        var bitmap: Bitmap?
-        var retriever: MediaMetadataRetriever? = null
+        // ThumbnailUtils rejects a size of 0, which stands for "keep the source size or ratio".
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && video.startsWith("/") &&
+            timeMs == -1 && targetW > 0 && targetH > 0
+        ) {
+            return ThumbnailUtils.createVideoThumbnail(File(video), Size(targetW, targetH), null)
+        }
+        return withRetriever(video, headers) { getFrame(it, targetH, targetW, timeMs, fast) }
+    }
 
+    private fun <T> withRetriever(
+        video: String,
+        headers: HashMap<String, String>,
+        action: (MediaMetadataRetriever) -> T
+    ): T {
+        val retriever = MediaMetadataRetriever()
         try {
-            // ThumbnailUtils rejects a size of 0, which stands for "keep the source size or ratio".
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && video.startsWith("/") &&
-                timeMs == -1 && targetW > 0 && targetH > 0
-            ) {
-                bitmap =
-                    ThumbnailUtils.createVideoThumbnail(File(video), Size(targetW, targetH), null)
+            if (video.startsWith("/")) {
+                setDataSource(video, retriever)
+            } else if (video.startsWith("file://")) {
+                setDataSource(video.substring(7), retriever)
+            } else if (video.startsWith("content://")) {
+                val contentResolver: ContentResolver = context!!.contentResolver
+                val assetFileDescriptor =
+                    contentResolver.openAssetFileDescriptor(Uri.parse(video), "r")
+                if (assetFileDescriptor != null) {
+                    val fileDescriptor: FileDescriptor = assetFileDescriptor.fileDescriptor
+                    retriever.setDataSource(fileDescriptor)
+                    assetFileDescriptor.close()
+                }
             } else {
-                retriever = MediaMetadataRetriever()
-                if (video.startsWith("/")) {
-                    setDataSource(video, retriever)
-                } else if (video.startsWith("file://")) {
-                    setDataSource(video.substring(7), retriever)
-                } else if (video.startsWith("content://")) {
-                    val contentResolver: ContentResolver = context!!.contentResolver
-                    val assetFileDescriptor =
-                        contentResolver.openAssetFileDescriptor(Uri.parse(video), "r")
-                    if (assetFileDescriptor != null) {
-                        val fileDescriptor: FileDescriptor = assetFileDescriptor.fileDescriptor
-                        retriever.setDataSource(fileDescriptor)
-                        assetFileDescriptor.close()
-                    }
-                } else {
-                    retriever.setDataSource(video, headers)
-                }
-
-                if (targetH != 0 || targetW != 0) {
-                    if (Build.VERSION.SDK_INT >= 27 && targetH != 0 && targetW != 0) {
-                        bitmap = retriever.getScaledFrameAtTime(
-                            timeMs * 1000L,
-                            MediaMetadataRetriever.OPTION_CLOSEST,
-                            targetW,
-                            targetH
-                        )
-                        if (bitmap == null) {
-                            bitmap = retriever.getScaledFrameAtTime(
-                                timeMs * 1000L,
-                                MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-                                targetW,
-                                targetH
-                            )
-                        }
-                    } else {
-                        bitmap = retriever.getFrameAtTime(
-                            timeMs * 1000L,
-                            MediaMetadataRetriever.OPTION_CLOSEST
-                        )
-                        if (bitmap == null) {
-                            bitmap = retriever.getFrameAtTime(
-                                timeMs * 1000L,
-                                MediaMetadataRetriever.OPTION_CLOSEST_SYNC
-                            )
-                        }
-                        if (bitmap != null) {
-                            val width = bitmap.width
-                            val height = bitmap.height
-                            val scaledW = targetW.takeIf { it != 0 }
-                                ?: ((targetH.toFloat() / height) * width).toInt()
-                            val scaledH = targetH.takeIf { it != 0 }
-                                ?: ((targetW.toFloat() / width) * height).toInt()
-                            bitmap = Bitmap.createScaledBitmap(bitmap, scaledW, scaledH, true)
-                        }
-                    }
-                } else {
-                    bitmap = retriever.getFrameAtTime(
-                        timeMs * 1000L,
-                        MediaMetadataRetriever.OPTION_CLOSEST
-                    )
-                    if (bitmap == null) {
-                        bitmap = retriever.getFrameAtTime(
-                            timeMs * 1000L,
-                            MediaMetadataRetriever.OPTION_CLOSEST_SYNC
-                        )
-                    }
-                }
+                retriever.setDataSource(video, headers)
             }
+            return action(retriever)
         } finally {
-            retriever?.release()
+            retriever.release()
+        }
+    }
+
+    private fun getFrame(
+        retriever: MediaMetadataRetriever,
+        targetH: Int,
+        targetW: Int,
+        timeMs: Int,
+        fast: Boolean
+    ): Bitmap? {
+        val scaledByRetriever = Build.VERSION.SDK_INT >= 27 && targetH != 0 && targetW != 0
+
+        fun read(option: Int): Bitmap? = if (Build.VERSION.SDK_INT >= 27 && scaledByRetriever) {
+            retriever.getScaledFrameAtTime(timeMs * 1000L, option, targetW, targetH)
+        } else {
+            retriever.getFrameAtTime(timeMs * 1000L, option)
         }
 
-        return bitmap
+        val exact = if (fast) null else read(MediaMetadataRetriever.OPTION_CLOSEST)
+        val bitmap = exact ?: read(MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: return null
+        if (scaledByRetriever || (targetH == 0 && targetW == 0)) return bitmap
+
+        val width = bitmap.width
+        val height = bitmap.height
+        val scaledW = targetW.takeIf { it != 0 }
+            ?: ((targetH.toFloat() / height) * width).toInt()
+        val scaledH = targetH.takeIf { it != 0 }
+            ?: ((targetW.toFloat() / width) * height).toInt()
+        val scaled = Bitmap.createScaledBitmap(bitmap, scaledW, scaledH, true)
+        if (scaled !== bitmap) bitmap.recycle()
+        return scaled
     }
 
     private fun setDataSource(video: String, retriever: MediaMetadataRetriever) {

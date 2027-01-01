@@ -94,6 +94,62 @@ void main() {
     );
   });
 
+  test('thumbnailsAt returns a frame per time, in order', () async {
+    mockNativeReply('result#frames', [
+      Uint8List.fromList(<int>[1]),
+      Uint8List.fromList(<int>[2]),
+    ]);
+
+    final frames = await VideoThumbnail.thumbnailsAt(
+      video: 'video',
+      timesMs: [0, 500],
+      accuracy: FrameAccuracy.fast,
+    );
+
+    expect(frames, [
+      [1],
+      [2],
+    ]);
+    final args = log.single.arguments as Map;
+    expect(log.single.method, 'frames');
+    expect(args['timesMs'], [0, 500]);
+    expect(args['fast'], isTrue);
+  });
+
+  test('thumbnailsAt without times does not open the video', () async {
+    mockNativeReply('result#frames', <Object>[]);
+
+    expect(await VideoThumbnail.thumbnailsAt(video: 'v', timesMs: []), isEmpty);
+    expect(log, isEmpty);
+  });
+
+  test('getVideoInfo returns the properties of the video', () async {
+    mockNativeReply('result#info', {
+      'durationMs': 7540,
+      'width': 720,
+      'height': 1280,
+      'rotation': 90,
+    });
+
+    final info = await VideoThumbnail.getVideoInfo(video: 'video');
+
+    expect(info.duration, const Duration(milliseconds: 7540));
+    expect((info.width, info.height), (720, 1280));
+    expect(info.rotation, 90);
+  });
+
+  test('thumbnails are exact unless asked otherwise', () async {
+    mockNativeReply('result#data', Uint8List(1));
+
+    await VideoThumbnail.thumbnailData(video: 'video');
+    await VideoThumbnail.thumbnailData(
+      video: 'video',
+      accuracy: FrameAccuracy.fast,
+    );
+
+    expect(log.map((call) => (call.arguments as Map)['fast']), [false, true]);
+  });
+
   group('on iOS, where the platform answers the call directly,', () {
     void mockDirectReply(Object? Function(MethodCall call) reply) {
       messenger.setMockMethodCallHandler(channel, (MethodCall call) async {
@@ -131,6 +187,22 @@ void main() {
       final bytes = await VideoThumbnail.thumbnailData(video: '/tmp/video.mp4');
 
       expect(bytes, <int>[1, 2, 3, 4]);
+    });
+
+    test('thumbnailsAt and getVideoInfo return the direct reply', () async {
+      mockDirectReply(
+        (call) => call.method == 'frames'
+            ? [
+                Uint8List.fromList(<int>[7]),
+              ]
+            : {'durationMs': 1000, 'width': 2, 'height': 1, 'rotation': 0},
+      );
+
+      expect(await VideoThumbnail.thumbnailsAt(video: 'v', timesMs: [0]), [
+        [7],
+      ]);
+      final info = await VideoThumbnail.getVideoInfo(video: 'v');
+      expect(info.duration, const Duration(seconds: 1));
     });
 
     test('a platform error surfaces as a PlatformException', () async {

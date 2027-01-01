@@ -29,6 +29,8 @@ under both the JavaScript and the WebAssembly web targets. Versions before 0.9.0
 |`thumbnailData`|a thumbnail of `video` in memory|`Future<Uint8List>`|
 |`thumbnailFile`|a thumbnail file of `video`|`Future<XFile>`|
 |`thumbnailFiles`|a thumbnail file for each of `videos`, with the same options|`Future<List<XFile>>`|
+|`thumbnailsAt`|a thumbnail in memory for each of `timesMs`, from the same `video`|`Future<List<Uint8List>>`|
+|`getVideoInfo`|nothing, it reads the duration, size and rotation of `video`|`Future<VideoInfo>`|
 
 |parameter|type|description|
 |--|--|--|
@@ -37,8 +39,11 @@ under both the JavaScript and the WebAssembly web targets. Versions before 0.9.0
 |`thumbnailPath`|`String?`|files only, ignored on the web. A folder, or the full path of the file with an extension that matches `imageFormat`. Use a folder with `thumbnailFiles`. By default the file is saved next to a local video, or in the cache folder for a URL|
 |`imageFormat`|`ImageFormat`|`JPEG`, `PNG` (default) or `WEBP`|
 |`maxHeight`, `maxWidth`|`int`|size limits in pixels. `0` (default) keeps the size of the video, or follows from the other limit and the aspect ratio|
-|`timeMs`|`int?`|position of the frame in milliseconds, see below|
+|`timeMs`|`int?`|position of the frame in milliseconds, see below. `thumbnailsAt` takes `List<int> timesMs` instead|
+|`accuracy`|`FrameAccuracy`|`exact` (default), or `fast` for a nearby keyframe, see below|
 |`quality`|`int`|0-100, `10` by default. Not used for PNG|
+
+`getVideoInfo` only takes `video` and `headers`.
 
 Files saved to a folder are named after the video, plus an id for the video and `timeMs`, for example `clip_1a2b3c4d.png`. Use the path of the returned `XFile` instead of building it yourself.
 
@@ -54,6 +59,10 @@ final bytes = await VideoThumbnail.thumbnailData(
 |--|--|--|--|
 |not set|a frame chosen by the system|first frame|first frame|
 |past the end of the video|last frame|throws an error|last frame|
+
+Use `getVideoInfo` to keep `timeMs` within the video.
+
+Reading an exact frame means decoding the video from the keyframe before it. When the time may be off, for example in a gallery, `accuracy: FrameAccuracy.fast` uses a nearby keyframe instead. How near depends on the video: keyframes can be several seconds apart, so different times can give the same frame. Browsers don't offer this, so the web always uses the exact frame.
 
 Warning:
 > With both `maxHeight` and `maxWidth`, the thumbnail fits within them and keeps its aspect ratio. Only Android versions before 8.1 stretch it to exactly that size.
@@ -94,6 +103,40 @@ XFile thumbnailFile = await VideoThumbnail.thumbnailFile(
 );
 
 final image = kIsWeb ? Image.network(thumbnailFile.path) : Image.file(File(thumbnailFile.path));
+```
+
+**Read the duration and size of a video**
+```dart
+final info = await VideoThumbnail.getVideoInfo(video: videofile.path);
+
+print(info.duration); // 0:00:07.540000, or Duration.zero if unknown, as with a live stream
+print('${info.width} x ${info.height}'); // as displayed, after rotation
+print(info.rotation); // 0, 90, 180 or 270, always null on the web
+```
+
+**Generate several thumbnails of one video, such as a timeline**
+```dart
+final info = await VideoThumbnail.getVideoInfo(video: url);
+final durationMs = info.duration.inMilliseconds;
+
+final List<Uint8List> frames = await VideoThumbnail.thumbnailsAt(
+  video: url,
+  timesMs: [for (var i = 0; i < 8; i++) durationMs * i ~/ 8],
+  imageFormat: ImageFormat.JPEG,
+  maxWidth: 160, // all frames are in memory together, so keep them small
+  quality: 75,
+);
+```
+The frames are in the order of `timesMs`. The video is opened once, so for a URL this is much faster than calling `thumbnailData` for each time. If one frame can't be read, the whole call fails.
+
+**Generate a thumbnail quickly when the exact time doesn't matter**
+```dart
+final uint8list = await VideoThumbnail.thumbnailData(
+  video: videofile.path,
+  timeMs: 5000,
+  maxWidth: 128,
+  accuracy: FrameAccuracy.fast, // a keyframe near 5 seconds
+);
 ```
 
 **Generate a thumbnail file from video Assets declared in pubspec.yaml**
