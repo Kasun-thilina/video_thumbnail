@@ -3,9 +3,35 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get_video_thumbnail/get_video_thumbnail.dart';
+import 'package:get_video_thumbnail/index.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:get_video_thumbnail/index.dart';
+
+/// A 7.5 second long video.
+const sampleVideo =
+    'https://flutter.github.io/assets-for-api-docs/assets/videos/butterfly.mp4';
+
+/// Returns the frame of [video] at [timeMs] as a JPEG, ready for [Image.memory].
+///
+/// Without a `timeMs`, iOS and the web use the first frame and Android picks a
+/// frame by itself. Keep it within the length of the video: past the end,
+/// Android returns the last frame and iOS throws.
+Future<Uint8List> frameAt(String video, int timeMs, {int maxWidth = 512}) {
+  return VideoThumbnail.thumbnailData(
+    video: video,
+    imageFormat: ImageFormat.JPEG,
+    maxWidth: maxWidth, // The height follows from the aspect ratio.
+    quality: 75,
+    timeMs: timeMs,
+  );
+}
+
+/// Returns several frames of the same [video], one after the other.
+Stream<Uint8List> framesAt(String video, List<int> timesMs) async* {
+  for (final timeMs in timesMs) {
+    yield await frameAt(video, timeMs, maxWidth: 160);
+  }
+}
 
 void main() => runApp(const MyApp());
 
@@ -14,158 +40,10 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const MaterialApp(home: DemoHome());
-  }
-}
-
-class ThumbnailRequest {
-  const ThumbnailRequest({
-    required this.video,
-    required this.thumbnailPath,
-    required this.imageFormat,
-    required this.maxHeight,
-    required this.maxWidth,
-    required this.timeMs,
-    required this.quality,
-    required this.attachHeaders,
-  });
-
-  final String video;
-  final String? thumbnailPath;
-  final ImageFormat imageFormat;
-  final int maxHeight;
-  final int maxWidth;
-  final int timeMs;
-  final int quality;
-  final bool attachHeaders;
-}
-
-class ThumbnailResult {
-  const ThumbnailResult({
-    required this.image,
-    required this.dataSize,
-    required this.height,
-    required this.width,
-  });
-
-  final Image image;
-  final int dataSize;
-  final int height;
-  final int width;
-}
-
-Future<ThumbnailResult> genThumbnail(ThumbnailRequest r) async {
-  Uint8List bytes;
-  final completer = Completer<ThumbnailResult>();
-  if (r.thumbnailPath != null) {
-    final thumbnailFile = await VideoThumbnail.thumbnailFile(
-      video: r.video,
-      headers: r.attachHeaders
-          ? const {
-              'USERHEADER1': 'user defined header1',
-              'USERHEADER2': 'user defined header2',
-            }
-          : null,
-      thumbnailPath: r.thumbnailPath,
-      imageFormat: r.imageFormat,
-      maxHeight: r.maxHeight,
-      maxWidth: r.maxWidth,
-      timeMs: r.timeMs,
-      quality: r.quality,
-    );
-
-    debugPrint('thumbnail file is located: $thumbnailFile');
-
-    bytes = await thumbnailFile.readAsBytes();
-  } else {
-    bytes = await VideoThumbnail.thumbnailData(
-      video: r.video,
-      headers: r.attachHeaders
-          ? const {
-              'USERHEADER1': 'user defined header1',
-              'USERHEADER2': 'user defined header2',
-            }
-          : null,
-      imageFormat: r.imageFormat,
-      maxHeight: r.maxHeight,
-      maxWidth: r.maxWidth,
-      timeMs: r.timeMs,
-      quality: r.quality,
-    );
-  }
-
-  final imageDataSize = bytes.length;
-  debugPrint('image size: $imageDataSize');
-
-  final image = Image.memory(bytes);
-  image.image
-      .resolve(ImageConfiguration.empty)
-      .addListener(
-        ImageStreamListener((ImageInfo info, bool _) {
-          completer.complete(
-            ThumbnailResult(
-              image: image,
-              dataSize: imageDataSize,
-              height: info.image.height,
-              width: info.image.width,
-            ),
-          );
-        }, onError: completer.completeError),
-      );
-  return completer.future;
-}
-
-class GenThumbnailImage extends StatefulWidget {
-  const GenThumbnailImage({super.key, required this.thumbnailRequest});
-  final ThumbnailRequest thumbnailRequest;
-
-  @override
-  State<GenThumbnailImage> createState() => _GenThumbnailImageState();
-}
-
-class _GenThumbnailImageState extends State<GenThumbnailImage> {
-  @override
-  Widget build(BuildContext context) {
-    return FutureBuilder<ThumbnailResult>(
-      future: genThumbnail(widget.thumbnailRequest),
-      builder: (BuildContext context, AsyncSnapshot<ThumbnailResult> snapshot) {
-        if (snapshot.hasData) {
-          final data = snapshot.data!;
-          final image = data.image;
-          final width = data.width;
-          final height = data.height;
-          final dataSize = data.dataSize;
-          return Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: <Widget>[
-              Center(
-                child: Text(
-                  "Image ${widget.thumbnailRequest.thumbnailPath == null ? 'data size' : 'file size'}: $dataSize, width:$width, height:$height",
-                ),
-              ),
-              Container(color: Colors.grey),
-              image,
-            ],
-          );
-        } else if (snapshot.hasError) {
-          return Container(
-            padding: const EdgeInsets.all(8),
-            color: Colors.red,
-            child: Text('Error:\n${snapshot.error}\n\n${snapshot.stackTrace}'),
-          );
-        } else {
-          return Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: <Widget>[
-              Text(
-                'Generating the thumbnail for: ${widget.thumbnailRequest.video}...',
-              ),
-              const SizedBox(height: 10),
-              const CircularProgressIndicator(),
-            ],
-          );
-        }
-      },
+    return MaterialApp(
+      title: 'Video thumbnail example',
+      theme: ThemeData(colorSchemeSeed: Colors.indigo),
+      home: const DemoHome(),
     );
   }
 }
@@ -178,261 +56,436 @@ class DemoHome extends StatefulWidget {
 }
 
 class _DemoHomeState extends State<DemoHome> {
-  final _editNode = FocusNode();
-  final _video = TextEditingController(
-    text: 'https://flutter.github.io/assets-for-api-docs/assets/videos/butterfly.mp4',
-  );
-  ImageFormat _format = ImageFormat.JPEG;
-  int _quality = 50;
-  bool _attachHeaders = false;
-  int _sizeH = 0;
-  int _sizeW = 0;
-  int _timeMs = 0;
-
-  GenThumbnailImage? _futureImage;
-
-  String? _tempDir;
+  final _picker = ImagePicker();
+  final _controller = TextEditingController(text: sampleVideo);
+  String _video = sampleVideo;
 
   @override
-  void initState() {
-    super.initState();
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
-    if (!kIsWeb) {
-      getTemporaryDirectory().then((d) => _tempDir = d.path);
-    }
+  void _applyVideo() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final video = _controller.text.trim();
+    if (video.isNotEmpty && video != _video) setState(() => _video = video);
+  }
+
+  Future<void> _pickVideo(ImageSource source) async {
+    final video = await _picker.pickVideo(source: source);
+    if (video == null || !mounted) return; // Cancelled: keep the current video.
+    _controller.text = video.path;
+    _applyVideo();
   }
 
   @override
   Widget build(BuildContext context) {
-    final settings = <Widget>[
-      Slider(
-        value: _sizeH * 1.0,
-        onChanged: (v) => setState(() {
-          _editNode.unfocus();
-          _sizeH = v.toInt();
-        }),
-        max: 256,
-        divisions: 256,
-        label: '$_sizeH',
-      ),
-      Center(
-        child: (_sizeH == 0)
-            ? const Text(
-                "Original of the video's height or scaled by the source aspect ratio",
-              )
-            : Text('Max height: $_sizeH(px)'),
-      ),
-      Slider(
-        value: _sizeW * 1.0,
-        onChanged: (v) => setState(() {
-          _editNode.unfocus();
-          _sizeW = v.toInt();
-        }),
-        max: 256,
-        divisions: 256,
-        label: '$_sizeW',
-      ),
-      Center(
-        child: (_sizeW == 0)
-            ? const Text(
-                "Original of the video's width or scaled by source aspect ratio",
-              )
-            : Text('Max width: $_sizeW(px)'),
-      ),
-      Slider(
-        value: _timeMs * 1.0,
-        onChanged: (v) => setState(() {
-          _editNode.unfocus();
-          _timeMs = v.toInt();
-        }),
-        max: 10.0 * 1000,
-        divisions: 1000,
-        label: '$_timeMs',
-      ),
-      Center(
-        child: (_timeMs == 0)
-            ? const Text('The beginning of the video')
-            : Text('The closest frame at $_timeMs(ms) of the video'),
-      ),
-      Slider(
-        value: _quality * 1.0,
-        onChanged: (v) => setState(() {
-          _editNode.unfocus();
-          _quality = v.toInt();
-        }),
-        max: 100,
-        divisions: 100,
-        label: '$_quality',
-      ),
-      Center(child: Text('Quality: $_quality')),
-      SwitchListTile(
-        title: const Text('Attach Headers'),
-        value: _attachHeaders,
-        onChanged: (value) => setState(() => _attachHeaders = value),
-        secondary: const Icon(Icons.http),
-      ),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(2, 10, 2, 8),
-        child: InputDecorator(
-          decoration: const InputDecoration(
-            border: OutlineInputBorder(),
-            filled: true,
-            isDense: true,
-            labelText: 'Thumbnail Format',
-          ),
-          child: RadioGroup<ImageFormat>(
-            groupValue: _format,
-            onChanged: (v) => setState(() {
-              _format = v!;
-              _editNode.unfocus();
-            }),
-            child: const Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: <Widget>[
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Radio<ImageFormat>(value: ImageFormat.JPEG),
-                    Text('JPEG'),
-                  ],
-                ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Radio<ImageFormat>(value: ImageFormat.PNG),
-                    Text('PNG'),
-                  ],
-                ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Radio<ImageFormat>(value: ImageFormat.WEBP),
-                    Text('WebP'),
-                  ],
-                ),
-              ],
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Video thumbnail example'),
+          actions: [
+            if (_picker.supportsImageSource(ImageSource.camera))
+              IconButton(
+                onPressed: () => _pickVideo(ImageSource.camera),
+                tooltip: 'Record a video',
+                icon: const Icon(Icons.videocam),
+              ),
+            IconButton(
+              onPressed: () => _pickVideo(ImageSource.gallery),
+              tooltip: 'Pick a video',
+              icon: const Icon(Icons.video_library),
             ),
+          ],
+          bottom: const TabBar(
+            tabs: [
+              Tab(text: 'Pick a time'),
+              Tab(text: 'All options'),
+            ],
           ),
         ),
-      ),
-    ];
-    return Scaffold(
-      appBar: AppBar(title: const Text('Thumbnail Plugin example')),
-      body: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
+        body: Column(
+          children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(2, 10, 2, 8),
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
               child: TextField(
+                controller: _controller,
                 decoration: const InputDecoration(
                   border: OutlineInputBorder(),
-                  filled: true,
                   isDense: true,
-                  labelText: 'Video URI',
+                  labelText: 'Video path or URL',
                 ),
-                maxLines: null,
-                controller: _video,
-                focusNode: _editNode,
                 keyboardType: TextInputType.url,
                 textInputAction: TextInputAction.done,
-                onEditingComplete: _editNode.unfocus,
+                onEditingComplete: _applyVideo,
+                onTapOutside: (_) => _applyVideo(),
               ),
             ),
-            for (var i in settings) i,
-            ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.of(context).size.height * 0.4,
-              ),
-              child: Container(
-                color: Colors.grey[300],
-                child: ListView(
-                  shrinkWrap: true,
-                  children: <Widget>[
-                    if (_futureImage != null)
-                      _futureImage!
-                    else
-                      const SizedBox(),
-                  ],
-                ),
+            Expanded(
+              child: TabBarView(
+                children: [
+                  // The key starts the example over when the video changes.
+                  TimeExample(key: ValueKey(_video), video: _video),
+                  OptionsExample(video: _video),
+                ],
               ),
             ),
           ],
         ),
       ),
-      floatingActionButton: Row(
-        mainAxisAlignment: MainAxisAlignment.end,
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          FloatingActionButton(
-            onPressed: () async {
-              final video = await ImagePicker().pickVideo(
-                source: ImageSource.camera,
-              );
-              setState(() {
-                _video.text = video?.path ?? '';
-              });
-            },
-            tooltip: 'Capture a video',
-            child: const Icon(Icons.videocam),
-          ),
-          const SizedBox(width: 5),
-          FloatingActionButton(
-            onPressed: () async {
-              final video = await ImagePicker().pickVideo(
-                source: ImageSource.gallery,
-              );
-              setState(() {
-                _video.text = video?.path ?? '';
-              });
-            },
-            tooltip: 'Pick a video',
-            child: const Icon(Icons.local_movies),
-          ),
-          const SizedBox(width: 20),
-          FloatingActionButton(
-            tooltip: 'Generate a data of thumbnail',
-            onPressed: () async {
-              setState(() {
-                _futureImage = GenThumbnailImage(
-                  thumbnailRequest: ThumbnailRequest(
-                    video: _video.text,
-                    thumbnailPath: null,
-                    imageFormat: _format,
-                    maxHeight: _sizeH,
-                    maxWidth: _sizeW,
-                    timeMs: _timeMs,
-                    quality: _quality,
-                    attachHeaders: _attachHeaders,
-                  ),
-                );
-              });
-            },
-            child: const Text('Data'),
-          ),
-          const SizedBox(width: 5),
-          FloatingActionButton(
-            tooltip: 'Generate a file of thumbnail',
-            onPressed: () async {
-              setState(() {
-                _futureImage = GenThumbnailImage(
-                  thumbnailRequest: ThumbnailRequest(
-                    video: _video.text,
-                    thumbnailPath: _tempDir,
-                    imageFormat: _format,
-                    maxHeight: _sizeH,
-                    maxWidth: _sizeW,
-                    timeMs: _timeMs,
-                    quality: _quality,
-                    attachHeaders: _attachHeaders,
-                  ),
-                );
-              });
-            },
-            child: const Text('File'),
-          ),
-        ],
-      ),
     );
   }
+}
+
+/// Shows the frame at the time selected with a slider, and a strip of frames.
+class TimeExample extends StatefulWidget {
+  const TimeExample({super.key, required this.video});
+
+  final String video;
+
+  @override
+  State<TimeExample> createState() => _TimeExampleState();
+}
+
+class _TimeExampleState extends State<TimeExample>
+    with AutomaticKeepAliveClientMixin {
+  static const _stripTimesMs = [0, 1000, 2000, 3000, 4000, 5000, 6000];
+
+  final _strip = <Uint8List>[];
+  late final StreamSubscription<Uint8List> _stripSubscription;
+  late Future<Thumbnail> _thumbnail;
+  int _timeMs = 0;
+
+  // The plugin doesn't report the length of a video.
+  int get _maxTimeMs => widget.video == sampleVideo ? 7000 : 30000;
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  void initState() {
+    super.initState();
+    _thumbnail = _load()..ignore();
+    _stripSubscription = framesAt(widget.video, _stripTimesMs).listen(
+      (frame) => setState(() => _strip.add(frame)),
+      // The strip ends early if the video does. The preview shows other errors.
+      onError: (Object _) {},
+    );
+  }
+
+  @override
+  void dispose() {
+    _stripSubscription.cancel();
+    super.dispose();
+  }
+
+  // Callers ignore() errors: the preview shows them, once it is on screen.
+  Future<Thumbnail> _load() async {
+    final timeMs = _timeMs;
+    return (
+      bytes: await frameAt(widget.video, timeMs),
+      caption: 'Frame at ${_seconds(timeMs)}',
+    );
+  }
+
+  void _select(int timeMs) {
+    setState(() {
+      _timeMs = timeMs;
+      _thumbnail = _load()..ignore();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        ThumbnailPreview(thumbnail: _thumbnail),
+        LabeledSlider(
+          label: 'Time: ${_seconds(_timeMs)}',
+          value: _timeMs,
+          max: _maxTimeMs,
+          step: 100,
+          onChanged: (v) => setState(() => _timeMs = v),
+          // Loads one frame per drag instead of one per slider step.
+          onChangeEnd: _select,
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: 90,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: _strip.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 8),
+            itemBuilder: (_, i) => InkWell(
+              onTap: () => _select(_stripTimesMs[i]),
+              child: Column(
+                children: [
+                  Expanded(child: Image.memory(_strip[i])),
+                  Text(_seconds(_stripTimesMs[i])),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Creates a thumbnail in memory or as a file, with every option of the plugin.
+class OptionsExample extends StatefulWidget {
+  const OptionsExample({super.key, required this.video});
+
+  final String video;
+
+  @override
+  State<OptionsExample> createState() => _OptionsExampleState();
+}
+
+class _OptionsExampleState extends State<OptionsExample>
+    with AutomaticKeepAliveClientMixin {
+  Future<Thumbnail>? _thumbnail;
+  ImageFormat _format = ImageFormat.JPEG;
+  int _maxWidth = 512;
+  int _maxHeight = 0;
+  int _timeMs = 0;
+  int _quality = 75;
+  bool _attachHeaders = false;
+
+  @override
+  bool get wantKeepAlive => true;
+
+  Map<String, String>? get _headers => _attachHeaders
+      ? const {'USERHEADER1': 'value 1', 'USERHEADER2': 'value 2'}
+      : null;
+
+  Future<Thumbnail> _createData() async {
+    final bytes = await VideoThumbnail.thumbnailData(
+      video: widget.video,
+      headers: _headers,
+      imageFormat: _format,
+      maxWidth: _maxWidth,
+      maxHeight: _maxHeight,
+      timeMs: _timeMs,
+      quality: _quality,
+    );
+    return (bytes: bytes, caption: 'In memory, ${await _describe(bytes)}');
+  }
+
+  Future<Thumbnail> _createFile() async {
+    final file = await VideoThumbnail.thumbnailFile(
+      video: widget.video,
+      headers: _headers,
+      // The web has no file system: the file is a blob URL there.
+      thumbnailPath: kIsWeb ? null : (await getTemporaryDirectory()).path,
+      imageFormat: _format,
+      maxWidth: _maxWidth,
+      maxHeight: _maxHeight,
+      timeMs: _timeMs,
+      quality: _quality,
+    );
+    final bytes = await file.readAsBytes();
+    return (
+      bytes: bytes,
+      caption: 'File, ${await _describe(bytes)}\n${file.path}',
+    );
+  }
+
+  void _show(Future<Thumbnail> thumbnail) {
+    setState(() {
+      _thumbnail = thumbnail..ignore();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        ThumbnailPreview(thumbnail: _thumbnail),
+        const SizedBox(height: 8),
+        Row(
+          spacing: 8,
+          children: [
+            Expanded(
+              child: FilledButton(
+                onPressed: () => _show(_createData()),
+                child: const Text('Create in memory'),
+              ),
+            ),
+            Expanded(
+              child: FilledButton.tonal(
+                onPressed: () => _show(_createFile()),
+                child: const Text('Create a file'),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        SegmentedButton<ImageFormat>(
+          segments: [
+            for (final format in ImageFormat.values)
+              ButtonSegment(value: format, label: Text(format.name)),
+          ],
+          selected: {_format},
+          onSelectionChanged: (v) => setState(() => _format = v.single),
+        ),
+        const SizedBox(height: 8),
+        LabeledSlider(
+          label: 'Time: ${_seconds(_timeMs)}',
+          value: _timeMs,
+          max: 7000,
+          step: 100,
+          onChanged: (v) => setState(() => _timeMs = v),
+        ),
+        LabeledSlider(
+          label: 'Max width: ${_pixels(_maxWidth)}',
+          value: _maxWidth,
+          max: 1024,
+          step: 16,
+          onChanged: (v) => setState(() => _maxWidth = v),
+        ),
+        LabeledSlider(
+          label: 'Max height: ${_pixels(_maxHeight)}',
+          value: _maxHeight,
+          max: 1024,
+          step: 16,
+          onChanged: (v) => setState(() => _maxHeight = v),
+        ),
+        LabeledSlider(
+          label: _format == ImageFormat.PNG
+              ? 'Quality: not used for PNG'
+              : 'Quality: $_quality',
+          value: _quality,
+          max: 100,
+          step: 1,
+          onChanged: _format == ImageFormat.PNG
+              ? null
+              : (v) => setState(() => _quality = v),
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Send HTTP headers with the request'),
+          value: _attachHeaders,
+          onChanged: (v) => setState(() => _attachHeaders = v),
+        ),
+      ],
+    );
+  }
+}
+
+typedef Thumbnail = ({Uint8List bytes, String caption});
+
+/// Shows a [thumbnail] with its caption, and its progress or error.
+class ThumbnailPreview extends StatelessWidget {
+  const ThumbnailPreview({super.key, required this.thumbnail});
+
+  final Future<Thumbnail>? thumbnail;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return FutureBuilder(
+      future: thumbnail,
+      builder: (context, snapshot) {
+        final loading = snapshot.connectionState == ConnectionState.waiting;
+        final data = snapshot.data;
+        return Column(
+          children: [
+            ConstrainedBox(
+              // Keeps the controls visible in wide windows.
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * 0.4,
+              ),
+              child: AspectRatio(
+                aspectRatio: 16 / 9,
+                child: ColoredBox(
+                  color: colors.surfaceContainerHighest,
+                  child: switch (snapshot) {
+                    // The previous thumbnail stays visible while loading.
+                    _ when data != null => Image.memory(
+                      data.bytes,
+                      gaplessPlayback: true,
+                    ),
+                    AsyncSnapshot(hasError: true) => SingleChildScrollView(
+                      padding: const EdgeInsets.all(8),
+                      child: Text(
+                        '${snapshot.error}',
+                        style: TextStyle(color: colors.error),
+                      ),
+                    ),
+                    _ => const SizedBox(),
+                  },
+                ),
+              ),
+            ),
+            SizedBox(
+              height: 4,
+              child: loading ? const LinearProgressIndicator() : null,
+            ),
+            Padding(
+              padding: const EdgeInsets.all(8),
+              child: Text(
+                loading ? 'Loading...' : data?.caption ?? '',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class LabeledSlider extends StatelessWidget {
+  const LabeledSlider({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.max,
+    required this.step,
+    required this.onChanged,
+    this.onChangeEnd,
+  });
+
+  final String label;
+  final int value;
+  final int max;
+  final int step;
+  final ValueChanged<int>? onChanged;
+  final ValueChanged<int>? onChangeEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    final onChanged = this.onChanged;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label),
+        Slider(
+          value: value.toDouble(),
+          max: max.toDouble(),
+          divisions: max ~/ step,
+          onChanged: onChanged == null ? null : (v) => onChanged(v.round()),
+          onChangeEnd: (v) => onChangeEnd?.call(v.round()),
+        ),
+      ],
+    );
+  }
+}
+
+String _seconds(int timeMs) => '${(timeMs / 1000).toStringAsFixed(1)} s';
+
+String _pixels(int size) => size == 0 ? 'not limited' : '$size px';
+
+Future<String> _describe(Uint8List bytes) async {
+  final image = await decodeImageFromList(bytes);
+  final size = '${image.width} x ${image.height} px';
+  image.dispose();
+  return '$size, ${(bytes.length / 1024).toStringAsFixed(1)} KB';
 }
