@@ -1,3 +1,30 @@
+## Unreleased
+**Behavior changes**
+* Requires Flutter 3.44 / Dart 3.12 or later
+* Thumbnails saved to a folder, or from a URL without a `thumbnailPath`, get a unique name per video and `timeMs`, e.g. `clip_1a2b3c4d.png` instead of `clip.png`, so they no longer overwrite each other. Use the path of the returned `XFile`. Full file paths and files saved next to the video keep their names
+* Android: `thumbnailFiles` no longer skips URLs and `file://` paths. A URL that can't be read now fails the call
+
+**Android**
+* Migrated to Flutter's built-in Kotlin, which removes the Kotlin Gradle Plugin (KGP) warning ([#3](https://github.com/Kasun-thilina/video_thumbnail/issues/3)). Apps on AGP 8 keep working
+* Fixed `content://` videos, and URLs without a `thumbnailPath`
+* Fixed local videos failing on Android 10+ without `timeMs`, unless both `maxWidth` and `maxHeight` were set
+* Fixed the file names of videos without an extension
+* Runs at most 4 requests at once to limit memory use
+
+**iOS**
+* Fixed `thumbnailFile` and `thumbnailFiles` always failing with a `TypeError`
+* Fixed the returned path when it contains spaces or other special characters
+* A video that can't be read now throws a `PlatformException` with the reason
+* Fixed memory errors when creating WebP thumbnails
+
+**Web**
+* HTTP errors such as 404 are now reported when a video is requested with `headers`
+
+**API, docs and example**
+* `ImageFormat` is exported from `get_video_thumbnail.dart`, importing `index.dart` is no longer needed
+* Documented how `timeMs` behaves on each platform, and corrected the return types and size limits in the README
+* Rebuilt the example app, with a new example that picks a frame by time, and updated it for iOS 27, AGP 9 and Swift Package Manager
+
 ## 0.9.1
 * Fix web compile failure on newer Dart by replacing the `setRequestHeader` JS interop tear-off with an explicit closure
 
