@@ -74,7 +74,10 @@
             NSURL *thumbnail = [[url URLByDeletingPathExtension] URLByAppendingPathExtension:ext];
 
             if(path && [path isKindOfClass:[NSString class]] && path.length>0) {
-                NSString *lastPart = [thumbnail lastPathComponent];
+                // Videos can share a name, and a video can have thumbnails at several times.
+                NSString *name = [[thumbnail lastPathComponent] stringByDeletingPathExtension];
+                NSString *key = [NSString stringWithFormat:@"%@|%d", file, timeMs];
+                NSString *lastPart = [NSString stringWithFormat:@"%@_%08x.%@", name, [GetVideoThumbnailPlugin hashOf:key], ext];
                 thumbnail = [NSURL fileURLWithPath:path];
                 if( ![[thumbnail pathExtension] isEqualToString:ext] ) {
                     thumbnail = [thumbnail URLByAppendingPathComponent:lastPart];
@@ -96,6 +99,15 @@
     } else {
         result(FlutterMethodNotImplemented);
     }
+}
+
+/// FNV-1a. Unlike -[NSString hash], it covers the whole string and never changes.
++ (uint32_t)hashOf:(NSString *)string {
+    uint32_t hash = 2166136261u;
+    for( const char *c = string.UTF8String; c != NULL && *c != '\0'; c++ ) {
+        hash = ( hash ^ (uint8_t)*c ) * 16777619u;
+    }
+    return hash;
 }
 
 + (FlutterError *)thumbnailError:(NSError *)error {

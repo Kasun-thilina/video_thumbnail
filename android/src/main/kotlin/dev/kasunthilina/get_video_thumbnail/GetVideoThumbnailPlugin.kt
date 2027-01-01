@@ -23,7 +23,9 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.util.LinkedList
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /** GetVideoThumbnailPlugin */
 class GetVideoThumbnailPlugin : FlutterPlugin, MethodCallHandler {
@@ -35,7 +37,15 @@ class GetVideoThumbnailPlugin : FlutterPlugin, MethodCallHandler {
     private val TAG = "ThumbnailPlugin"
 
     private var context: Context? = null
-    private var executor = Executors.newCachedThreadPool()
+
+    // Each running request holds a video decoder, so the others wait for their turn.
+    private val executor = ThreadPoolExecutor(
+        MAX_PARALLEL_REQUESTS,
+        MAX_PARALLEL_REQUESTS,
+        30L,
+        TimeUnit.SECONDS,
+        LinkedBlockingQueue()
+    ).apply { allowCoreThreadTimeOut(true) }
 
     override fun onAttachedToEngine(flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
         context = flutterPluginBinding.applicationContext
@@ -107,6 +117,7 @@ class GetVideoThumbnailPlugin : FlutterPlugin, MethodCallHandler {
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         channel.setMethodCallHandler(null)
+        executor.queue.clear()
         executor.shutdown()
     }
 
@@ -245,12 +256,10 @@ class GetVideoThumbnailPlugin : FlutterPlugin, MethodCallHandler {
             if (savePath.endsWith(ext)) {
                 fullpath = savePath
             } else {
-                val j = fullpath.lastIndexOf("/")
-                fullpath = if (savePath.endsWith("/")) {
-                    savePath + fullpath.substring(j + 1)
-                } else {
-                    savePath + fullpath.substring(j)
-                }
+                // Videos can share a name, and a video can have thumbnails at several times.
+                val name = fullpath.substringAfterLast("/").removeSuffix(".$ext")
+                val id = String.format("%08x", "$vidPath|$timeMs".hashCode())
+                fullpath = "${savePath.removeSuffix("/")}/${name}_$id.$ext"
             }
         }
 
@@ -418,4 +427,7 @@ class GetVideoThumbnailPlugin : FlutterPlugin, MethodCallHandler {
         }
     }
 
+    private companion object {
+        const val MAX_PARALLEL_REQUESTS = 4
+    }
 }

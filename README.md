@@ -24,13 +24,40 @@ under both the JavaScript and the WebAssembly web targets. Versions before 0.9.0
 `dart:html` and could not be compiled with `--wasm`.
 
 ## Methods
-|function|parameter|description|return|
+|function|creates|returns|
+|--|--|--|
+|`thumbnailData`|a thumbnail of `video` in memory|`Future<Uint8List>`|
+|`thumbnailFile`|a thumbnail file of `video`|`Future<XFile>`|
+|`thumbnailFiles`|a thumbnail file for each of `videos`, with the same options|`Future<List<XFile>>`|
+
+|parameter|type|description|
+|--|--|--|
+|`video`|`String`|path or URL of the video. `thumbnailFiles` takes `List<String> videos` instead|
+|`headers`|`Map<String, String>?`|HTTP headers to request the video with|
+|`thumbnailPath`|`String?`|files only, ignored on the web. A folder, or the full path of the file with an extension that matches `imageFormat`. Use a folder with `thumbnailFiles`. By default the file is saved next to a local video, or in the cache folder for a URL|
+|`imageFormat`|`ImageFormat`|`JPEG`, `PNG` (default) or `WEBP`|
+|`maxHeight`, `maxWidth`|`int`|size limits in pixels. `0` (default) keeps the size of the video, or follows from the other limit and the aspect ratio|
+|`timeMs`|`int?`|position of the frame in milliseconds, see below|
+|`quality`|`int`|0-100, `10` by default. Not used for PNG|
+
+Files saved to a folder are named after the video, plus an id for the video and `timeMs`, for example `clip_1a2b3c4d.png`. Use the path of the returned `XFile` instead of building it yourself.
+
+### Choosing the frame
+```dart
+final bytes = await VideoThumbnail.thumbnailData(
+  video: videoPath,
+  timeMs: 5000, // the frame at 5 seconds
+);
+```
+
+|`timeMs`|Android|iOS|Web|
 |--|--|--|--|
-|thumbnailData|String `[video]`, optional Map<String, dynamic> `[headers]`, ImageFormat `[imageFormat]`(JPEG/PNG/WEBP), int `[maxHeight]`(0: for the original resolution of the video, or scaled by the source aspect ratio), [maxWidth]`(0: for the original resolution of the video, or scaled by the source aspect ratio), int `[timeMs]` generates the thumbnail from the frame around the specified millisecond, int `[quality]`(0-100)|generates thumbnail from `[video]`|`[Future<Uint8List>]`|
-|thumbnailFile|String `[video]`, optional Map<String, dynamic> `[headers]`, String `[thumbnailPath]`(folder or full path where to store the thumbnail file, null to save to same folder as the video file) this ignored on the web, ImageFormat `[imageFormat]`(JPEG/PNG/WEBP), int `[maxHeight]`(0: for the original resolution of the video, or scaled by the source aspect ratio), int `[maxWidth]`(0: for the original resolution of the video, or scaled by the source aspect ratio), int `[timeMs]` generates the thumbnail from the frame around the specified millisecond, int `[quality]`(0-100)|creates a file of the thumbnail from the `[video]` |`[Future<String>]`|
+|not set|a frame chosen by the system|first frame|first frame|
+|past the end of the video|last frame|throws an error|last frame|
 
 Warning:
-> Giving both the `maxHeight` and `maxWidth` has different result on Android platform, it actually scales the thumbnail to the specified maxHeight and maxWidth.
+> With both `maxHeight` and `maxWidth`, the thumbnail fits within them and keeps its aspect ratio. Only Android versions before 8.1 stretch it to exactly that size.
+>
 > To generate the thumbnail from a network resource, the `video` must be properly URL encoded.
 
 ## Usage

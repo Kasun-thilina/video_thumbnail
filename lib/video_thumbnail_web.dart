@@ -280,8 +280,17 @@ class VideoThumbnailWeb extends VideoThumbnailPlatform {
     xhr.addEventListener(
       'load',
       (web.Event event) {
-        if (!completer.isCompleted) {
+        if (completer.isCompleted) return;
+        // An error page is a successful request too, but not a video.
+        if (xhr.status >= 200 && xhr.status < 300) {
           completer.complete(xhr.response as web.Blob);
+        } else {
+          completer.completeError(
+            PlatformException(
+              code: 'VIDEO_FETCH_ERROR',
+              message: 'Status: ${xhr.status} ${xhr.statusText}'.trim(),
+            ),
+          );
         }
       }.toJS,
     );
