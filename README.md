@@ -75,7 +75,7 @@ Warning:
 add [get_video_thumbnail](https://pub.dev/packages/get_video_thumbnail) as a dependency in your pubspec.yaml file.
 ```yaml
 dependencies:
-  get_video_thumbnail: ^0.9.1
+  get_video_thumbnail: ^0.10.0
 ```
 **import**
 ```dart

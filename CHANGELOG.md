@@ -1,4 +1,4 @@
-## Unreleased
+## 0.10.0
 **New features**
 * `getVideoInfo` returns the duration, size and rotation of a video as a `VideoInfo`. The size is as displayed, after rotation. The duration is `Duration.zero` if unknown, and the rotation is null on the web
 * `thumbnailsAt` creates a thumbnail for each of several times of one video, in order. It opens the video once: 2 to 5 times faster than separate calls for a URL in our tests, about the same for a local file
@@ -8,6 +8,7 @@
 * Requires Flutter 3.44 / Dart 3.12 or later
 * Thumbnails saved to a folder, or from a URL without a `thumbnailPath`, get a unique name per video and `timeMs`, e.g. `clip_1a2b3c4d.png` instead of `clip.png`, so they no longer overwrite each other. Use the path of the returned `XFile`. Full file paths and files saved next to the video keep their names
 * Android: `thumbnailFiles` no longer skips URLs and `file://` paths. A URL that can't be read now fails the call
+* `get_video_thumbnail.dart` now exports `ImageFormat`. If a file also uses the `ImageFormat` of another package, such as `camera`, add `hide ImageFormat` to one of the imports
 
 **Android**
 * Migrated to Flutter's built-in Kotlin, which removes the Kotlin Gradle Plugin (KGP) warning ([#3](https://github.com/Kasun-thilina/video_thumbnail/issues/3)). Apps on AGP 8 keep working
